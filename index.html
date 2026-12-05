@@ -164,6 +164,7 @@ a { text-underline-offset: .18em; }
 @media (max-width: 860px) { .rail.has-cur { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; scrollbar-width: thin; } .rail.has-cur > .stack { flex: none; } .rail.has-cur .lbl { display: none; } .rail.has-cur .roster { overflow: visible; flex-wrap: nowrap; } .rail.has-cur .roster .who { min-width: 168px; } .who.addnew { min-width: 0 !important; } .who.addnew .nm { white-space: nowrap; } }
 @media (max-width: 860px) { .rail.has-cur .newpanel { display: none; } .who.addnew { display: flex; min-width: 0; } .rail { gap: 10px; } }
 .who .sub { font-size: 12.5px; color: var(--ink-2); line-height: 1.2; }
+.sigil { overflow: hidden; } .sigil img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sigil { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-family: var(--f-display); font-size: 15px; background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 
 /* controls */
@@ -3133,6 +3134,9 @@ function curEntry() {
 const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
 const pressed = b => ` aria-pressed="${b ? 'true' : 'false'}"`;
 const dis = ro => ro ? ' disabled' : '';
+/* synced data any player could forge: only a plain base64 image data URL is drawn, otherwise the initials */
+const PIC_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/;
+const sigil = (ch, st) => `<span class="sigil"${st ? ` style="${st}"` : ''}>${PIC_RE.test(ch.pic || '') ? `<img src="${esc(ch.pic)}" alt="">` : initials(ch.name)}</span>`;
 const initials = n => esc((String(n || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2) || '?').toUpperCase());
 const canBendRules = () => S.mode !== 'live' || S.me.isOwner;
 function classLine(ch) {
@@ -3208,7 +3212,7 @@ function viewChars() {
   const mine = list.filter(x => x.mine), others = list.filter(x => !x.mine);
   const e = curEntry();
   const item = x => `<button class="who" data-act="open" data-cid="${esc(x.ch.id)}" data-owner="${esc(x.owner)}" aria-current="${!!(e && e.ch.id === x.ch.id && e.owner === x.owner)}">
-      <span class="sigil">${initials(x.ch.name)}</span><span class="grow"><span class="nm">${esc(x.ch.name)}</span><br><span class="sub">${esc(classLine(x.ch))}${x.mine ? '' : ' · ' + esc(playerName(x.owner))}</span></span></button>`;
+      ${sigil(x.ch)}<span class="grow"><span class="nm">${esc(x.ch.name)}</span><br><span class="sub">${esc(classLine(x.ch))}${x.mine ? '' : ' · ' + esc(playerName(x.owner))}</span></span></button>`;
   const rail = `<aside class="rail${e ? ' has-cur' : ''}">
     <div class="stack"><div class="lbl">Your characters</div><div class="roster">${mine.map(item).join('') || '<div class="small muted">None yet.</div>'}${e && !S.readOnly ? `<button class="who addnew" data-act="newopen"><span class="sigil">${svgIcon('plus', 16)}</span><span class="grow"><span class="nm">New character</span></span></button>` : ''}</div></div>
     ${S.mode === 'live' && others.length ? `<div class="stack"><div class="lbl">Rest of the party</div><div class="roster">${others.map(item).join('')}</div></div>` : ''}
@@ -3234,7 +3238,7 @@ function charEditor(e) {
   const ch = e.ch, ro = !canEditChar(e.owner);
   const D = derive(ch);
   const hdr = `<div class="chead">
-    <div class="grow" style="min-width:220px"><h2 class="sr-only">${esc(ch.name || 'Character')}</h2><input class="cname" id="f-name" data-in="name" value="${esc(ch.name)}" aria-label="Character name"${dis(ro)}>
+    ${sigil(ch, 'width:56px;height:56px;font-size:22px')}<div class="grow" style="min-width:220px"><h2 class="sr-only">${esc(ch.name || 'Character')}</h2><input class="cname" id="f-name" data-in="name" value="${esc(ch.name)}" aria-label="Character name"${dis(ro)}>
       <div class="meta row" style="margin-top:4px"><span class="pill ${ch.ruleset === '2024' ? 'acc' : 'brass'}">${ch.ruleset === '2024' ? '2024 rules' : '2014 rules'}</span><span>${esc([speciesName(ch), classLine(ch)].filter(Boolean).join(' · '))}</span>${D.level ? `<span class="pill">Level ${D.level}</span>` : ''}${e.mine ? '' : `<span class="pill">${esc(playerName(e.owner))}</span>`}${issuePill(D)}${D.flags.length ? `<span class="pill" title="${esc(D.flags.join('\n'))}">${D.flags.length} house-rule item${D.flags.length === 1 ? '' : 's'}</span>` : ''}</div></div>
     <div class="row">
       <div class="seg" role="group" aria-label="Sheet or builder">${[['sheet', 'Sheet'], ['build', 'Build']].map(([k, l]) => `<button data-act="tab" data-v="${k}"${pressed(UI.tab === k)}>${l}</button>`).join('')}</div>
@@ -3271,6 +3275,7 @@ function stepBasics0(ch, D, ro) {
   return `<div class="panel stack"><h3>Basics</h3>
     <div class="grid2">
       <label class="field"><span class="lbl">Name</span><input type="text" id="f-name2" data-in="name" value="${esc(ch.name)}"${dis(ro)}></label>
+      <div class="field"><span class="lbl">Portrait</span><div class="row">${sigil(ch)}<label class="btn sm">Choose picture<input class="hidden-input" type="file" id="f-pic" accept="image/*"${dis(ro)}></label>${ch.pic ? `<button class="btn sm danger" data-act="picclear"${dis(ro)}>Remove picture</button>` : ''}</div></div>
       <div class="field"><span class="lbl">Rules</span><div class="seg">${['2024', '2014'].map(r => `<button data-act="setrs" data-v="${r}"${pressed(ch.ruleset === r)}${dis(ro || !rsAllowed(r))}${rsAllowed(r) ? '' : ` title="${esc(rsNote())}"`}>${r === '2024' ? '2024 (5.5e)' : '2014 (5e)'}</button>`).join('')}</div>${rsNote() ? `<span class="small muted">${esc(rsNote())}</span>` : ''}</div>
       <div class="field"><span class="lbl">Hit points per level</span><div class="seg">${[['avg', 'Fixed average'], ['roll', 'Rolled']].map(([k, l]) => `<button data-act="hpmode" data-v="${k}"${pressed(ch.hpMode === k)}${dis(ro)}>${l}</button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Rule limits</span><div class="seg">${[['0', 'Enforced'], ['1', 'DM exceptions allowed']].map(([k, l]) => `<button data-act="free" data-v="${k}"${pressed(!!ch.free === (k === '1'))}${dis(ro || !bend)}>${l}</button>`).join('')}</div>
@@ -3975,7 +3980,7 @@ function viewParty() {
     const caster = D.casters[0];
     const slotsLeft = D.slots.map((n, i) => n ? `${ORD(i + 1)}: ${n - (+(p.slots || {})[i + 1] || 0)}/${n}` : '').filter(Boolean);
     return `<article class="pc">
-      <div class="top"><span class="sigil">${initials(ch.name)}</span><div class="grow"><div class="nm" data-act="openfull" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}" role="button" tabindex="0">${esc(ch.name)}</div><div class="small muted">${esc(playerName(owner))} · ${esc(speciesName(ch))} ${esc(classLine(ch))}</div></div>${p.insp ? '<span class="pill brass">★</span>' : ''}</div>
+      <div class="top">${sigil(ch)}<div class="grow"><div class="nm" data-act="openfull" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}" role="button" tabindex="0">${esc(ch.name)}</div><div class="small muted">${esc(playerName(owner))} · ${esc(speciesName(ch))} ${esc(classLine(ch))}</div></div>${p.insp ? '<span class="pill brass">★</span>' : ''}</div>
       <div><div class="row"><span class="num" style="font-size:24px;font-weight:700">${hp}</span><span class="muted">/ ${D.maxHp} HP</span>${p.temp ? `<span class="pill acc">+${esc(p.temp)}</span>` : ''}<span class="spacer"></span>${can ? `<input type="number" id="f-q-${esc(owner)}-${esc(ch.id)}" min="0" placeholder="±" style="width:64px" data-hpq="${esc(ch.id)}"><button class="btn sm" data-act="pdmg" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}">Dmg</button><button class="btn sm" data-act="pheal" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}">Heal</button>` : ''}</div>${hpBar(ch, D)}</div>
       <div class="stats4"><div class="stat"><div class="v">${D.ac}</div><div class="lbl">AC</div></div><div class="stat"><div class="v">${sgn(D.init)}</div><div class="lbl">Init</div></div><div class="stat"><div class="v">${D.passive.per}</div><div class="lbl">Passive</div></div><div class="stat"><div class="v">${caster ? caster.dc : '—'}</div><div class="lbl">Spell DC</div></div></div>
       <div class="row small">${(p.cond || []).map(c => `<span class="pill bad">${esc(c)}</span>`).join('')}${+p.exh ? `<span class="pill bad">Exhaustion ${esc(p.exh)}</span>` : ''}${p.conc ? `<span class="pill acc">Concentrating: ${esc(p.conc)}</span>` : ''}${hp <= 0 ? `<span class="pill bad">${downState(ch, D)} · ${esc((p.ds || [0, 0])[0])}✓ ${esc((p.ds || [0, 0])[1])}✗</span>` : ''}${(p.fx || []).length ? `<span class="pill">${(p.fx || []).length} effect${(p.fx || []).length === 1 ? '' : 's'} on</span>` : ''}</div>
@@ -5691,6 +5696,7 @@ function onChange(ev) {
   }
   if (el.id === 'f-files' || el.id === 'f-folder') readImportFiles(el.files);
   if (el.id === 'f-mapfile' && el.files && el.files[0]) { mapUpload(el.files[0]); el.value = ''; }
+  if (el.id === 'f-pic' && el.files && el.files[0]) { picUpload(el.files[0]); el.value = ''; }
   if (el.id === 'f-hoimg') { UI.hoFile = el.files && el.files[0] || null; queueRender(); }
 }
 function onClick(ev) {
@@ -7356,6 +7362,7 @@ async function fbConnect(onChange) {
     toastMsg('Couldn’t reach the campaign server: ' + ((e && e.message) || e));
     onChange(); return;
   }
+  if (gReal()) userCampLoad().then(() => queueRender());
   const fromHash = (location.hash.match(/^#([A-Za-z0-9]{4,12})$/) || [])[1];
   const code = String(fromHash || LS.get('camp', '') || '').toUpperCase();
   if (!code) { S.needCampaign = true; S.status = 'No campaign yet'; onChange(); return; }
@@ -7380,6 +7387,7 @@ async function fbJoin(code, onChange) {
     }
     FB.code = code; LS.set('camp', code);
     S.campaign = Object.assign({ code }, meta.data());
+    userCampSave(code, S.campaign.name);
     try {
       const dm = await fbSoon(FB.fs.doc(`campaigns/${code}/dms/${FB.uid}`).get()); FB.isDM = !!(dm && dm.exists); FB.dmKey = FB.isDM ? (dm.data() || {}).k || '' : '';
       LS.set('keep.' + code + '.meta', { uid: FB.uid, data: meta.data(), isDM: FB.isDM, k: FB.dmKey });
@@ -7406,10 +7414,24 @@ function myCampaigns() {
       if (v) out.push({ code: m[1], name: (v.data && v.data.name) || 'Campaign', isDM: !!v.isDM });
     }
   } catch (e) { }
+  (S.userCamps || []).forEach(c => { if (!out.some(o => o.code === c.code)) out.push({ code: c.code, name: c.name, isDM: false }); });
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 /* the signed-in Firebase user, or null in local mode */
 const gUser = () => { try { return fbConfigured() && window.firebase ? firebase.auth().currentUser : null; } catch (e) { return null; } };
+/* campaigns of a Google-signed-in user are kept in Firestore users/<uid>, so a new browser can offer them (DM status still comes from dms/<uid>) */
+const gReal = () => { const u = gUser(); return u && !u.isAnonymous ? u : null; };
+function userCampSave(code, name) {
+  if (!gReal() || !FB.fs) return;
+  FB.fs.doc('users/' + FB.uid).set({ camps: { [code]: { name: name || 'Campaign', at: Date.now() } } }, { merge: true }).catch(() => { });
+}
+async function userCampLoad() {
+  if (!gReal() || !FB.fs) return;
+  try {
+    const d = await fbSoon(FB.fs.doc('users/' + FB.uid).get()), c = (d.data() || {}).camps || {};
+    S.userCamps = Object.entries(c).map(([code, v]) => ({ code, name: (v && v.name) || 'Campaign' }));
+  } catch (e) { }
+}
 function viewJoin() {
   const mine = myCampaigns();
   const gu = gUser();
@@ -7530,6 +7552,7 @@ Object.assign(ACT, {
     try {
       const r = await u.linkWithPopup(p);   // keeps this uid and its sheets; the anonymous account becomes permanent
       name(r && r.user || auth.currentUser);
+      myCampaigns().forEach(c => userCampSave(c.code, c.name));   // this browser's campaigns, so another browser can open them
       toastMsg('Signed in with Google. Use the same Google account on any browser to get your characters back.');
       queueRender(); if (UI.modal) renderModal();
     } catch (e) {
@@ -7545,6 +7568,7 @@ Object.assign(ACT, {
       else toastMsg('Couldn’t sign in with Google: ' + ((e && e.message) || e));
     }
   },
+  picclear() { const e = E(); if (!e || !canEditChar(e.owner)) return; delete e.ch.pic; commit(e.ch); },
   campleave() { LS.set('camp', ''); try { history.replaceState(null, '', location.pathname); } catch (e) { } location.reload(); },
 });
 function copyText(t, msg) {
@@ -7811,6 +7835,12 @@ async function imgShrink(file, maxDim, parts) {
     }
     throw new Error('That picture is too large even after shrinking it.');
   } finally { URL.revokeObjectURL(url); }
+}
+/* character portrait: at most 256 px on the long side, stored as a JPEG data URL on ch.pic */
+async function picUpload(file) {
+  const e = E(); if (!e || !canEditChar(e.owner)) return;
+  if (!/^image\//.test(file.type || '')) { toastMsg('That isn’t a picture.'); return; }
+  try { e.ch.pic = (await imgShrink(file, 256, 1)).data; commit(e.ch); } catch (x) { toastMsg((x && x.message) || 'The picture could not be used.'); }
 }
 async function mapPublish(data, w, h, grid, fname) {
   const id = uid('map');
