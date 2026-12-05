@@ -358,6 +358,7 @@ button.vital:hover { border-color: var(--accent); }
 .tst.msg { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 @keyframes tin { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 .log { display: flex; flex-direction: column; gap: 6px; }
+.pdice .log { max-height: 320px; overflow-y: auto; }
 .lg { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .lg .tot { font-family: var(--f-label); font-weight: 700; font-size: 26px; text-align: center; }
 
@@ -6333,6 +6334,10 @@ function viewCombat() {
   </div>`;
   return `<div class="run">${left}${right}</div>`;
 }
+function quickWho() {   // a player's quick roll is named after the character they have open, so the table knows who rolled
+  if (S.mode !== 'live') return 'Quick roll';
+  try { const x = (UI.view === 'combat' && UI.cur && findChar(UI.cur.cid, UI.cur.owner)) || null, ch = x ? x.ch : C(); return (ch && ch.name) || 'Quick roll'; } catch (e) { return 'Quick roll'; }
+}
 function logRow(r) {
   if (r.text) return `<div class="lg txt${r.priv ? ' priv' : ''}"><span>${esc(r.text)}</span><span class="small muted">${r.priv ? 'private · ' : ''}${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`;
   return `<div class="lg${r.priv ? ' priv' : ''}"><div class="tot" style="${r.crit ? 'color:var(--brass)' : r.fail ? 'color:var(--danger)' : ''}">${r.total == null ? '' : esc(r.total)}</div><div class="grow"><b>${esc(r.who || 'Someone')}</b> <span class="muted">${esc(r.label)}</span><div class="small muted">${esc(r.detail)}</div></div><div class="small muted">${r.priv ? 'private · ' : ''}${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div></div>`;
@@ -6910,7 +6915,7 @@ Object.assign(ACT, {
   },
   lvlclass(el) { const e = E(); if (e) doLevel(e, +el.dataset.i); },
   lvlgo(el) { closeModal(); UI.tab = 'build'; UI.step = el.dataset.v; queueRender(); },
-  quick(el) { const x = el.dataset.x; const r = rollExpr(x, x === '1d20' ? takeAdv() : 'normal'); sendMsg({ kind: 'roll', who: isDMish() && S.mode === 'live' ? 'DM' : 'Quick roll', label: x, total: r.total, nat: r.nat, detail: r.detail, crit: r.nat === 20, fail: r.nat === 1, priv: privOn() }); },
+  quick(el) { const x = el.dataset.x; const r = rollExpr(x, x === '1d20' ? takeAdv() : 'normal'); sendMsg({ kind: 'roll', who: isDMish() && S.mode === 'live' ? 'DM' : quickWho(), label: x, total: r.total, nat: r.nat, detail: r.detail, crit: r.nat === 20, fail: r.nat === 1, priv: privOn() }); },
   quickx() {
     const v = ($('#f-expr').value || '').replace(/\s+/g, ''); if (!/^[+-]?(\d*d\d+(k[hl]\d+)?|\d+)([+-](\d*d\d+(k[hl]\d+)?|\d+))*$/i.test(v)) { toastMsg('Try something like 2d6+3.'); return; }
     for (const [, n, d] of v.matchAll(/(\d*)d(\d+)/gi)) {
@@ -8705,7 +8710,10 @@ function viewCombatPlayer() {
   if (!list.length) return head + `<div class="empty">No fight running. The DM starts one from their Combat screen.</div>`;
   const left = `<div class="stack"><div class="init">${rows}</div>
     ${me ? `<p class="small muted">Tap someone to target them, then attack or cast from your sheet. The DM's screen settles hits, saves and damage.</p>` : ''}
-    ${notIn.length ? `<div class="panel stack"><div class="ph">Not in this fight</div>${notIn.map(x => `<div class="row"><b class="grow">${esc(x.ch.name)}</b><button class="btn sm" data-act="pjoin" data-cid="${esc(x.ch.id)}">Ask to join</button></div>`).join('')}</div>` : ''}</div>`;
+    ${notIn.length ? `<div class="panel stack"><div class="ph">Not in this fight</div>${notIn.map(x => `<div class="row"><b class="grow">${esc(x.ch.name)}</b><button class="btn sm" data-act="pjoin" data-cid="${esc(x.ch.id)}">Ask to join</button></div>`).join('')}</div>` : ''}
+    <div class="panel stack pdice"><div class="ph">Dice log<span class="spacer"></span>${advSeg()}</div>
+      <div class="row">${['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'].map(d => `<button class="btn sm" data-act="quick" data-x="1${d}">${d}</button>`).join('')}</div>
+      <div class="log">${S.log.length ? S.log.slice(0, 12).map(logRow).join('') : '<span class="small muted">Everyone’s rolls show up here as they happen.</span>'}</div></div></div>`;
   let right = '';
   if (me) {
     const D = derive(me.ch), ro = !canEditChar(me.owner);
