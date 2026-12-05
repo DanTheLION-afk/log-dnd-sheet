@@ -3284,7 +3284,7 @@ function stepBasics0(ch, D, ro) {
   return `<div class="panel stack"><h3>Basics</h3>
     <div class="grid2">
       <label class="field"><span class="lbl">Name</span><input type="text" id="f-name2" data-in="name" value="${esc(ch.name)}"${dis(ro)}></label>
-      <div class="field"><span class="lbl">Portrait</span><div class="row">${sigil(ch)}<label class="btn sm">Choose picture<input class="hidden-input" type="file" id="f-pic" accept="image/*"${dis(ro)}></label>${ch.pic ? `<button class="btn sm danger" data-act="picclear"${dis(ro)}>Remove picture</button>` : ''}</div></div>
+      <div class="field"><span class="lbl">Portrait</span><div class="row">${sigil(ch)}<label class="btn sm">Choose picture<input class="hidden-input" type="file" id="f-pic" accept="image/*"${dis(ro)}></label>${ch.pic ? `<button class="btn sm" data-act="picedit"${dis(ro)}>Edit picture</button><button class="btn sm danger" data-act="picclear"${dis(ro)}>Remove picture</button>` : ''}</div></div>
       <div class="field"><span class="lbl">Rules</span><div class="seg">${['2024', '2014'].map(r => `<button data-act="setrs" data-v="${r}"${pressed(ch.ruleset === r)}${dis(ro || !rsAllowed(r))}${rsAllowed(r) ? '' : ` title="${esc(rsNote())}"`}>${r === '2024' ? '2024 (5.5e)' : '2014 (5e)'}</button>`).join('')}</div>${rsNote() ? `<span class="small muted">${esc(rsNote())}</span>` : ''}</div>
       <div class="field"><span class="lbl">Hit points per level</span><div class="seg">${[['avg', 'Fixed average'], ['roll', 'Rolled']].map(([k, l]) => `<button data-act="hpmode" data-v="${k}"${pressed(ch.hpMode === k)}${dis(ro)}>${l}</button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Rule limits</span><div class="seg">${[['0', 'Enforced'], ['1', 'DM exceptions allowed']].map(([k, l]) => `<button data-act="free" data-v="${k}"${pressed(!!ch.free === (k === '1'))}${dis(ro || !bend)}>${l}</button>`).join('')}</div>
@@ -5210,6 +5210,7 @@ function renderModal() {
     if (back && dlg.contains(back)) back.focus({ preventScroll: true });
     else { const first = dlg.querySelector('[autofocus]') || dlg.querySelector('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])'); (first || dlg).focus({ preventScroll: true }); } } }
   if (UI.modal.kind === 'import') wireDrop();
+  if (UI.modal.kind === 'pic') peDraw();
 }
 function textModal() {
   const m = UI.modal;
@@ -7580,6 +7581,15 @@ Object.assign(ACT, {
       else toastMsg('Couldn’t sign in with Google: ' + ((e && e.message) || e));
     }
   },
+  picedit() { const e = E(); if (e && canEditChar(e.owner) && PIC_RE.test(e.ch.pic || '')) picEdit(e.ch.pic); },
+  perot() { PE.rot = (PE.rot + 1) % 4; peDraw(); },
+  peflip() { PE.flip ^= 1; peDraw(); },
+  pereset() { PE = peNew(PE.img); renderModal(); },
+  pesave() {
+    const e = E(); if (!e || !canEditChar(e.owner)) return;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; peDraw(cv);
+    e.ch.pic = cv.toDataURL('image/jpeg', 0.85); commit(e.ch); closeModal();
+  },
   picclear() { const e = E(); if (!e || !canEditChar(e.owner)) return; delete e.ch.pic; commit(e.ch); },
   campleave() { LS.set('camp', ''); try { history.replaceState(null, '', location.pathname); } catch (e) { } location.reload(); },
 });
@@ -7848,11 +7858,49 @@ async function imgShrink(file, maxDim, parts) {
     throw new Error('That picture is too large even after shrinking it.');
   } finally { URL.revokeObjectURL(url); }
 }
-/* character portrait: at most 256 px on the long side, stored as a JPEG data URL on ch.pic */
+/* character portrait: the picture opens in the Portrait editor (modal 'pic'); Save stores a 256x256 JPEG data URL on ch.pic */
 async function picUpload(file) {
   const e = E(); if (!e || !canEditChar(e.owner)) return;
   if (!/^image\//.test(file.type || '')) { toastMsg('That isn’t a picture.'); return; }
-  try { e.ch.pic = (await imgShrink(file, 256, 1)).data; commit(e.ch); } catch (x) { toastMsg((x && x.message) || 'The picture could not be used.'); }
+  picEdit(URL.createObjectURL(file), 1);
+}
+async function picEdit(src, revoke) {
+  try { const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That picture could not be opened.')); i.src = src; }); PE = peNew(img); openModal({ kind: 'pic' }); }
+  catch (x) { toastMsg((x && x.message) || 'The picture could not be used.'); }
+  finally { if (revoke) URL.revokeObjectURL(src); }
+}
+const peNew = img => ({ img, zoom: 1, x: 0, y: 0, rot: 0, flip: 0, br: 100, ct: 100, sa: 100 });   // x, y: offset as a fraction of the frame
+let PE = peNew(null);
+/* shortcut: ctx.filter is missing in older Safari, so brightness/contrast/saturation do nothing there; upgrade by per-pixel math if that matters */
+function peDraw(cv) {
+  cv = cv || document.getElementById('pe-cv'); if (!cv || !PE.img) return;
+  const n = cv.width, c = cv.getContext('2d'), im = PE.img, k = n / Math.min(im.naturalWidth, im.naturalHeight) * PE.zoom;
+  c.setTransform(1, 0, 0, 1, 0, 0); c.filter = 'none'; c.fillStyle = '#fff'; c.fillRect(0, 0, n, n);
+  c.filter = `brightness(${PE.br}%) contrast(${PE.ct}%) saturate(${PE.sa}%)`;
+  c.translate(n / 2 + PE.x * n, n / 2 + PE.y * n); c.scale(PE.flip ? -1 : 1, 1); c.rotate(PE.rot * Math.PI / 2); c.scale(k, k);
+  c.drawImage(im, -im.naturalWidth / 2, -im.naturalHeight / 2);
+}
+MODALS.pic = () => {
+  const sl = (id, l, min, max, step, v) => `<label class="field"><span class="lbl">${l}</span><input type="range" id="pe-${id}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+  return `<div class="modal" role="dialog" aria-modal="true" aria-label="Portrait editor" style="max-width:340px"><div class="row"><h2>Portrait</h2><span class="spacer"></span><button class="btn ghost" data-act="closemodal" aria-label="Close">${svgIcon('x', 16)}</button></div>
+    <div style="position:relative;width:280px;max-width:100%;margin:0 auto;overflow:hidden;border-radius:6px"><canvas id="pe-cv" width="280" height="280" tabindex="0" role="img" aria-label="Portrait preview. Arrow keys move the picture, plus and minus zoom." style="display:block;width:100%;touch-action:none;cursor:grab"></canvas><div style="position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 400px rgba(0,0,0,.5);pointer-events:none"></div></div>
+    <p class="muted" style="text-align:center">Drag to move, scroll or use the slider to zoom. The circle is what shows.</p>
+    ${sl('zoom', 'Zoom', 1, 4, 0.01, PE.zoom)}${sl('br', 'Brightness', 50, 150, 1, PE.br)}${sl('ct', 'Contrast', 50, 150, 1, PE.ct)}${sl('sa', 'Saturation', 0, 200, 1, PE.sa)}
+    <div class="row"><button class="btn sm" data-act="perot">Rotate 90°</button><button class="btn sm" data-act="peflip">Flip</button><button class="btn sm" data-act="pereset">Reset</button><span class="spacer"></span><button class="btn" data-act="closemodal">Cancel</button><button class="btn pri" data-act="pesave">Save</button></div></div>`;
+};
+{ const pc = e => e.target && e.target.id === 'pe-cv';
+  const zoomTo = z => { PE.zoom = Math.max(1, Math.min(4, z)); const s = document.getElementById('pe-zoom'); if (s) s.value = PE.zoom; };
+  document.addEventListener('pointerdown', e => { if (pc(e)) { PE.drag = [e.clientX, e.clientY]; e.target.setPointerCapture(e.pointerId); } });
+  document.addEventListener('pointermove', e => { if (!pc(e) || !PE.drag) return; const w = e.target.getBoundingClientRect().width; PE.x += (e.clientX - PE.drag[0]) / w; PE.y += (e.clientY - PE.drag[1]) / w; PE.drag = [e.clientX, e.clientY]; peDraw(); });
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { PE.drag = null; });
+  document.addEventListener('wheel', e => { if (pc(e)) { e.preventDefault(); zoomTo(PE.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); peDraw(); } }, { passive: false });
+  document.addEventListener('input', e => { const m = /^pe-(zoom|br|ct|sa)$/.exec(e.target.id || ''); if (m) { PE[m[1]] = +e.target.value; peDraw(); } });
+  document.addEventListener('keydown', e => {
+    if (!pc(e)) return;
+    const st = e.shiftKey ? 0.1 : 0.02, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    if (d) { PE.x += d[0]; PE.y += d[1]; } else if (e.key === '+' || e.key === '=') zoomTo(PE.zoom * 1.1); else if (e.key === '-') zoomTo(PE.zoom / 1.1); else return;
+    e.preventDefault(); peDraw();
+  });
 }
 async function mapPublish(data, w, h, grid, fname) {
   const id = uid('map');
