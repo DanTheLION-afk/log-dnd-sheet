@@ -1067,6 +1067,21 @@ function md(text) {
   return html;
 }
 
+/* a dice table written in text: a "d8 | Fey Mark" line, then "1 | ..." rows (also "1-2 | ...", "1. ...", markdown pipes) */
+function diceTables(text) {
+  const out = [], L = String(text || '').split('\n').map(x => x.trim().replace(/^\||\|$/g, '').trim());
+  for (let i = 0; i < L.length; i++) {
+    const h = /^d(\d+)\s*\|?\s*([^|]{1,40}?)\s*(\||$)/i.exec(L[i]); if (!h || +h[1] < 2 || +h[1] > 20) continue;
+    const rows = [];
+    for (let j = i + 1; j < L.length; j++) {
+      if (!L[j] || /^[\s:|-]+$/.test(L[j])) continue;
+      const r = /^(\d+)(?:\s*[-\u2013]\s*(\d+))?\s*[|.)]\s*(.+)$/.exec(L[j]); if (!r) break;
+      rows.push({ n: r[3].split('|').map(c => c.trim()).filter(Boolean).join(' \u2014 '), lo: +r[1], hi: +(r[2] || r[1]) }); i = j;
+    }
+    if (rows.length >= 2) out.push({ name: h[2].trim(), die: +h[1], rows });
+  }
+  return out;
+}
 /* ===== dice ===== */
 const rnd = n => {
   if (window.crypto && crypto.getRandomValues) { const a = new Uint32Array(1); crypto.getRandomValues(a); return 1 + (a[0] % n); }
@@ -1659,6 +1674,11 @@ function derive(ch) {
   D.asiSlots = asiSlots;
   D.feats = feats;
   const G = applyGrants(ch, D, feats, features);
+  for (const [e, lvl] of [[sp], [sub], [bg], ...D.cls.flatMap(x => [[x.def, x.c.lvl], [x.sub, x.c.lvl]]), ...feats.map(x => [x.f])]) {
+    if (!e || !e.pack) continue;   // homebrew only: built-in tables (Wild Magic and the like) are rolled each time, not picked once
+    const txt = [e.d, e.feature && e.feature.d, ...(e.traits || []).map(t => t.d), ...(e.features || []).filter(f => !lvl || (+f.l || 1) <= lvl).map(f => f.d)];
+    for (const t of txt.flatMap(diceTables)) features.push({ key: 'tb:' + slug(e.name) + ':' + slug(t.name), l: 0, n: t.name, d: '', from: e.name, f: { opts: t.rows, die: t.die }, cls: '' });
+  }
   const hasFeature =(re) => features.some(x => re.test(x.n) || (x.f && x.f.orig && re.test(x.f.orig)));
   const choiceNames = features.map(x => ch.choices[x.key]).flat().filter(Boolean);
   const hasChoice = (re) => choiceNames.some(n => re.test(n));
@@ -2926,6 +2946,8 @@ function subscribePrep(onChange) {
 }
 const TAB = 't' + Math.random().toString(36).slice(2, 10);
 /* one DM window settles player rolls. Until the server has answered (no internet yet) a main DM window settles its own. */
+/* DM-only messages: the DM's windows list their uids in dm/state (players cannot read who the DMs are). A player may only act for their own character. */
+const fromDM = m => S.mode !== 'live' || !!m.isMe || (!!m.by && (m.by === S.me.id || ((S.dm || {}).uids || []).includes(m.by)));
 const isResolver = () => S.mode !== 'live' || (!!S.me.isOwner && (!!S.dmSolo || (S.dm || {}).resolver === TAB));
 function subscribeDM(onChange) {
   if (!S.db || !S.me.isOwner || S.dmSub) return;
@@ -2950,6 +2972,8 @@ function subscribeDM(onChange) {
       /* the main window claims the settling job when it opens, pop-outs never do */
       if (!S.dmClaimed) { S.dmClaimed = true; if (!popout) saveDM({ resolver: TAB }); }
     }
+    if (!cached && S.me.id && !(S.dm.uids || []).includes(S.me.id)) saveDM({ uids: (S.dm.uids || []).concat(S.me.id) });
+    marksMigrate();
     keepDM();
     onChange('dm');
   }, () => { S.dmSub = false; });
@@ -3473,7 +3497,7 @@ function stepFeatures(ch, D, ro) {
         shown = x.f.opts.filter(o => cur.includes(o.n));
       } else {
         const cur = [].concat(ch.choices[x.key] || [])[0] || '';
-        ctl = `<div class="row">${fselect({ items: x.f.opts.map(o => ({ id: o.n, name: o.n })), cur, act: 'fchoice', attrs: `data-key="${esc(x.key)}" aria-label="${esc(x.n)}"`, ro, key: 'fc:' + x.key })}</div>`;
+        ctl = `<div class="row">${fselect({ items: x.f.opts.map(o => ({ id: o.n, name: o.n })), cur, act: 'fchoice', attrs: `data-key="${esc(x.key)}" aria-label="${esc(x.n)}"`, ro, key: 'fc:' + x.key })}${x.f.die && !ro ? `<button class="btn sm" data-act="froll" data-key="${esc(x.key)}">Roll d${x.f.die}</button>` : ''}</div>`;
         if (!cur && !ro && x.f.opts.length <= 6 && x.f.opts.every(o => o.d)) ctl += `<div>${featureList(x.f.opts.map(o => ({ n: o.n, d: o.d })))}</div>`;
         shown = x.f.opts.filter(o => o.n === cur);
       }
@@ -3795,7 +3819,7 @@ function compCard(ch, c, st, ci, ro, ws) {
     <div class="hpbar"><i class="${pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''}" style="width:${pct}%"></i></div>
     ${ro ? '' : `<div class="row"><input type="number" id="f-ca-${esc(id)}" min="0" placeholder="Amount" style="width:90px" aria-label="Amount"><button class="btn sm" data-act="comphp" data-c="${esc(id)}" data-m="dmg">Damage</button><button class="btn sm" data-act="comphp" data-c="${esc(id)}" data-m="heal">Heal</button><button class="btn sm" data-act="comphp" data-c="${esc(id)}" data-m="temp">Set temp</button></div>`}`}
     ${(c.atks || []).map((a, i) => `<div class="row small"><b class="grow">${esc(a.n)}</b><button class="roll pri" data-act="compatk" data-c="${esc(id)}" data-i="${i}">${sgn(+a.b || 0)}</button><span>${esc([a.d, a.t].filter(Boolean).join(' '))}</span></div>`).join('')}
-    <details data-k="ccond-${esc(id)}"><summary class="small" style="cursor:pointer">Conditions${cond.length ? ': ' + esc(cond.join(', ')) : ''}</summary><div class="cond" style="margin-top:6px">${condsFor(cond).map(k => `<button data-act="compcond" data-c="${esc(id)}" data-v="${k}"${pressed(cond.includes(k))}${dis(ro)}>${k}</button>`).join('')}</div></details>
+    <details data-k="ccond-${esc(id)}"><summary class="small" style="cursor:pointer">Conditions${cond.length ? ': ' + esc(cond.join(', ')) : ''}</summary><div class="cond" style="margin-top:6px">${condsFor(cond).map(k => `<button data-act="compcond" data-c="${esc(id)}" data-v="${esc(k)}"${pressed(cond.includes(k))}${dis(ro)}>${esc(k)}</button>`).join('')}</div></details>
     ${c.notes && !edit ? `<div class="small muted">${esc(c.notes)}</div>` : ''}${edit}</div>`;
 }
 function compView(ch, tg, ro) {
@@ -3835,7 +3859,7 @@ function sheetView(ch, D, ro, e) {
     <div class="vital"><div class="lbl">Hit dice</div><div class="v" style="font-size:18px;padding-top:4px">${Object.entries(D.hdPool).map(([d, n]) => `${n - (+(p.hd || {})[d] || 0)}d${d}`).join(' ') || '—'}</div></div>
   </div>`;
   const hpBox = `<div class="hp${hp <= 0 ? ' down' : ''}"><div class="row"><span class="lbl">Hit points</span>${hp <= 0 ? `<span class="pill bad">${downState(ch, D)}</span>` : ''}<span class="spacer"></span>${(D.resist || []).length ? `<span class="pill" title="Damage of these types is halved when the DM's screen applies it">Resists ${esc(D.resist.join(', '))}</span>` : ''}${D.dv ? `<span class="pill">Darkvision ${D.dv} ft.</span>` : ''}</div>
-    <div class="row" style="align-items:flex-end"><span class="hpnum">${hp}</span><span class="muted num" style="font-size:20px">/ ${D.maxHp}</span>${p.temp ? `<span class="pill acc">+${p.temp} temp</span>` : ''}<span class="spacer"></span></div>
+    <div class="row" style="align-items:flex-end"><span class="hpnum">${hp}</span><span class="muted num" style="font-size:20px">/ ${D.maxHp}</span>${p.temp ? `<span class="pill acc">+${esc(p.temp)} temp</span>` : ''}<span class="spacer"></span></div>
     ${hpBar(ch, D)}
     ${ro ? '' : `<div class="row"><input type="number" id="f-hpamt" min="0" placeholder="Amount" style="width:90px"><button class="btn sm" data-act="dmg">Damage</button><button class="btn sm" data-act="heal">Heal</button><button class="btn sm" data-act="temp">Set temp</button></div>`}
     ${hp <= 0 ? `<div class="row" style="margin-top:8px"><span class="lbl">Death saves</span>${[0, 1].map(k => `<span class="row" style="gap:2px"><span class="small">${k ? 'Failures' : 'Successes'}</span>${[1, 2, 3].map(n => `<button class="pip big circ${(p.ds || [0, 0])[k] >= n ? '' : ' used'}" style="${k ? '--pc:var(--danger);--pcu:var(--danger)' : ''}" data-act="ds" data-k="${k}" data-n="${n}" aria-label="Death save ${k ? 'failure' : 'success'} ${n}, ${(p.ds || [0, 0])[k] >= n ? 'marked' : 'not marked'}"${dis(ro)}></button>`).join('')}</span>`).join('')}<button class="roll" ${roll('Death save', 0, 'death')}>Roll</button></div>` : ''}
@@ -3867,7 +3891,7 @@ function sheetView(ch, D, ro, e) {
     ${ro ? '' : '<p class="small muted">Track your own counters under Notes: add a section and a counter field.</p>'}
   </div>` : '';
   const conds = `<div class="panel stack"><div class="ph">Conditions<span class="spacer"></span><span class="small" style="text-transform:none;letter-spacing:0">Exhaustion</span><span class="row" style="gap:3px;flex-wrap:nowrap">${[0, 1, 2, 3, 4, 5, 6].map(n => `<button class="btn sm exh" data-act="exh" data-n="${n}"${pressed((+p.exh || 0) === n)}${dis(ro)}>${n}</button>`).join('')}</span></div>
-    <div class="cond">${condsFor(p.cond).map(c => `<button data-act="cond" data-v="${c}"${pressed((p.cond || []).includes(c))}${dis(ro)} title="${esc(COND_RULES[c] || '')}">${c}</button>`).join('')}</div>
+    <div class="cond">${condsFor(p.cond).map(c => `<button data-act="cond" data-v="${esc(c)}"${pressed((p.cond || []).includes(c))}${dis(ro)} title="${esc(COND_RULES[c] || '')}">${esc(c)}</button>`).join('')}</div>
     ${(p.cond || []).length || +p.exh ? `<div class="crules">${(p.cond || []).filter(c => COND_RULES[c]).map(c => `<p><b>${esc(c)}.</b> ${esc(COND_RULES[c])}</p>`).join('')}${+p.exh ? `<p><b>Exhaustion.</b> ${esc(exhRule(+p.exh, ch.ruleset).replace(/^Exhaustion \d+: /, ''))}</p>` : ''}</div>` : '<p class="small muted">Tap a condition to see what it does. Rolls change to match where the rules say so.</p>'}
     <label class="row small"><span class="lbl">Concentrating on</span><input type="text" id="f-conc" data-play="conc" value="${esc(p.conc || '')}" placeholder="Nothing" style="flex:1"${dis(ro)}></label></div>`;
   /* Build 23: actions are assembled after the spells, so attack cantrips can sit with the attacks */
@@ -3952,9 +3976,9 @@ function viewParty() {
     const slotsLeft = D.slots.map((n, i) => n ? `${ORD(i + 1)}: ${n - (+(p.slots || {})[i + 1] || 0)}/${n}` : '').filter(Boolean);
     return `<article class="pc">
       <div class="top"><span class="sigil">${initials(ch.name)}</span><div class="grow"><div class="nm" data-act="openfull" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}" role="button" tabindex="0">${esc(ch.name)}</div><div class="small muted">${esc(playerName(owner))} · ${esc(speciesName(ch))} ${esc(classLine(ch))}</div></div>${p.insp ? '<span class="pill brass">★</span>' : ''}</div>
-      <div><div class="row"><span class="num" style="font-size:24px;font-weight:700">${hp}</span><span class="muted">/ ${D.maxHp} HP</span>${p.temp ? `<span class="pill acc">+${p.temp}</span>` : ''}<span class="spacer"></span>${can ? `<input type="number" id="f-q-${esc(owner)}-${esc(ch.id)}" min="0" placeholder="±" style="width:64px" data-hpq="${esc(ch.id)}"><button class="btn sm" data-act="pdmg" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}">Dmg</button><button class="btn sm" data-act="pheal" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}">Heal</button>` : ''}</div>${hpBar(ch, D)}</div>
+      <div><div class="row"><span class="num" style="font-size:24px;font-weight:700">${hp}</span><span class="muted">/ ${D.maxHp} HP</span>${p.temp ? `<span class="pill acc">+${esc(p.temp)}</span>` : ''}<span class="spacer"></span>${can ? `<input type="number" id="f-q-${esc(owner)}-${esc(ch.id)}" min="0" placeholder="±" style="width:64px" data-hpq="${esc(ch.id)}"><button class="btn sm" data-act="pdmg" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}">Dmg</button><button class="btn sm" data-act="pheal" data-cid="${esc(ch.id)}" data-owner="${esc(owner)}">Heal</button>` : ''}</div>${hpBar(ch, D)}</div>
       <div class="stats4"><div class="stat"><div class="v">${D.ac}</div><div class="lbl">AC</div></div><div class="stat"><div class="v">${sgn(D.init)}</div><div class="lbl">Init</div></div><div class="stat"><div class="v">${D.passive.per}</div><div class="lbl">Passive</div></div><div class="stat"><div class="v">${caster ? caster.dc : '—'}</div><div class="lbl">Spell DC</div></div></div>
-      <div class="row small">${(p.cond || []).map(c => `<span class="pill bad">${esc(c)}</span>`).join('')}${+p.exh ? `<span class="pill bad">Exhaustion ${p.exh}</span>` : ''}${p.conc ? `<span class="pill acc">Concentrating: ${esc(p.conc)}</span>` : ''}${hp <= 0 ? `<span class="pill bad">${downState(ch, D)} · ${(p.ds || [0, 0])[0]}✓ ${(p.ds || [0, 0])[1]}✗</span>` : ''}${(p.fx || []).length ? `<span class="pill">${(p.fx || []).length} effect${(p.fx || []).length === 1 ? '' : 's'} on</span>` : ''}</div>
+      <div class="row small">${(p.cond || []).map(c => `<span class="pill bad">${esc(c)}</span>`).join('')}${+p.exh ? `<span class="pill bad">Exhaustion ${esc(p.exh)}</span>` : ''}${p.conc ? `<span class="pill acc">Concentrating: ${esc(p.conc)}</span>` : ''}${hp <= 0 ? `<span class="pill bad">${downState(ch, D)} · ${esc((p.ds || [0, 0])[0])}✓ ${esc((p.ds || [0, 0])[1])}✗</span>` : ''}${(p.fx || []).length ? `<span class="pill">${(p.fx || []).length} effect${(p.fx || []).length === 1 ? '' : 's'} on</span>` : ''}</div>
       ${absentBtn(ch, owner)}
       ${slotsLeft.length || D.pact ? `<div class="small muted">Slots ${slotsLeft.join(' · ')}${D.pact ? ` · Pact ${D.pact.n - (+p.pact || 0)}/${D.pact.n}` : ''}</div>` : ''}
       <div class="small muted">Saves ${ABIL.map(a => a.toUpperCase() + ' ' + sgn(D.save[a])).join(' ')}</div>
@@ -5215,7 +5239,7 @@ function toastMsg(text, go) {   // go: { cid, owner } adds a "Prepare spells" li
 function showRoll(r) {
   const host = document.getElementById('toasts'); if (!host) return;
   const el = document.createElement('div'); el.className = 'tst' + (r.crit ? ' crit' : r.fail ? ' fail' : ''); el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="t">${esc(r.who ? r.who + ' · ' : '')}${esc(r.label)}</div><div class="big">${r.total}</div><div class="det">${esc(r.detail)}${r.crit ? ' · natural 20!' : r.fail && !/automatically/.test(r.detail || '') ? ' · natural 1' : ''}</div>`;
+  el.innerHTML = `<div class="t">${esc(r.who ? r.who + ' · ' : '')}${esc(r.label)}</div><div class="big">${esc(r.total)}</div><div class="det">${esc(r.detail)}${r.crit ? ' · natural 20!' : r.fail && !/automatically/.test(r.detail || '') ? ' · natural 1' : ''}</div>`;
   el.title = 'Tap to dismiss'; el.addEventListener('click', () => el.remove());
   host.appendChild(el); while (host.children.length > 3) host.firstChild.remove();
   setTimeout(() => el.remove(), 4800);
@@ -5887,12 +5911,13 @@ function sleepPool(cb, m) {
   const rows = (m.tgts || []).map(id => { const t = findTarget(id); return t && { id, t, hp: t.kind === 'pc' ? hpOf(t.x.ch, derive(t.x.ch)) : t.c.hp, cond: t.kind === 'pc' ? t.x.ch.play.cond || [] : t.c.cond || [] }; }).filter(r => r && r.hp != null && !r.cond.includes('Unconscious')).sort((a, b) => a.hp - b.hp);
   for (const r of rows) {
     const d = r.t.def;
-    if (d && (/^undead/i.test(d.type || '') || (d.cimm || []).some(s => /charmed/i.test(s)))) { skipped.push(r.t.name + ' (immune)'); continue; }
+    if (d && (/^undead/i.test(d.type || '') || (d.cimm || []).some(s => /charmed/i.test(s)))) { skipped.push(r.t.name + ' (immune)'); continue; }   // skipped names go to the DM only
     if (r.hp > left) { skipped.push(r.t.name + ' (' + r.hp + ' HP, too many)'); break; }
     left -= r.hp; applyEff(cb, r.id, m.eff || {}); asleep.push(r.t.name);
   }
   saveCombat(cb);
-  sendMsg({ kind: 'res', text: `${m.label || 'Sleep'}: ${m.pool} hit points. ${asleep.length ? asleep.join(', ') + ' fall unconscious' : 'Nobody falls asleep'}${skipped.length ? '; not affected: ' + skipped.join(', ') : ''}. Damage or a shake wakes them.`, hit: true });
+  sendMsg({ kind: 'res', text: `${m.label || 'Sleep'}: ${m.pool} hit points. ${asleep.length ? asleep.join(', ') + ' fall unconscious' : 'Nobody falls asleep'}. Damage or a shake wakes them.`, hit: true, priv: m.priv });
+  if (skipped.length) sendMsg({ kind: 'res', text: `${m.label || 'Sleep'}: not affected: ${skipped.join(', ')}.`, hit: true, priv: true });
 }
 function fxDrop(c, f, why) {
   c.fxs = (c.fxs || []).filter(x => x.id !== f.id);
@@ -6065,6 +6090,8 @@ function sendMsg(d) {
   if (S.room && !d.priv) S.room.emit('roll', scrubMsg(d)).catch(() => { });
 }
 function logLine(m) {
+  const num = v => (typeof v === 'number' && isFinite(v) ? v : null);   // a roll's numbers: whatever else arrives from the network is not a number
+  m = Object.assign({}, m, { total: num(m.total), dmg: num(m.dmg), amount: num(m.amount) });
   const e = { who: m.who || '', label: m.label || '', total: m.total, detail: m.detail || '', crit: !!m.crit, fail: !!m.fail, at: m.at || Date.now(), kind: m.kind || '', priv: !!m.priv, isMe: !!m.isMe };
   if (m.kind === 'atk') { e.label = `${m.label} → ${m.tgtName || 'target'}`; e.detail = `${m.detail} · ${m.dmg} ${m.dt || ''} damage if it hits`; }
   else if (m.kind === 'roll' && m.dmg != null && m.nat != null) e.detail = `${m.detail} · damage ${m.dmg} ${m.dt || ''} [${m.dmgDetail || ''}]`;
@@ -6076,12 +6103,13 @@ function logLine(m) {
 function handleMsg(m) {
   if (!m || typeof m !== 'object') return;
   if (m.kind === 'ping') { if (!m.old) { if (m.tmpl || m.clr) mapTmpl(m); else mapPing(m); } return; }
+  if (isResolver() && (m.kind === 'req' || m.kind === 'res') && !fromDM(m)) return;   // only a DM asks for rolls or states what happened
   S.log.unshift(logLine(m)); S.log = S.log.slice(0, 150);
   if (m.isMe && m.kind !== 'res' && m.kind !== 'req' && m.kind !== 'note' && m.kind !== 'turn' && m.kind !== 'claim') showRoll(S.log[0]);
   if (m.kind === 'res' && !m.old) { S.lastResAt = Date.now(); toastMsg(m.text); const pend = PENDING[m.ref]; if (pend) { delete PENDING[m.ref]; if (m.hit) clearOnce(pend); if (pend.vex && m.hit && +m.dealt > 0) { const x = findChar(pend.cid, pend.owner); if (x) savePlay(x.ch, { vex: pend.vex }); } } }
   if (m.kind === 'req') { S.reqs[m.rid] = Object.assign({}, m, { answers: {} }); if (!m.old && !m.isMe && myRequests().some(r => r.q.rid === m.rid)) { toastMsg('The DM asks for ' + m.label + '. Roll from the bar at the top.'); try { navigator.vibrate && navigator.vibrate(40); } catch (e) { } } }
   const q = m.ref && S.reqs[m.ref];
-  if (q && m.key && m.total != null) {
+  if (q && m.key && m.total != null && (!isResolver() || fromDM(m) || m.by === String(m.key).split('|')[0])) {   // a player answers only for their own character
     const pass = q.dc ? m.total >= q.dc : null;
     q.answers[m.key] = { total: m.total, pass, who: m.who };
     if (isResolver() && !m.old && q.fx) fxSaved(q, pass);
@@ -6097,7 +6125,7 @@ function handleMsg(m) {
     if (m.kind === 'atk') resolveAtk(m);
     else if (m.kind === 'save') resolveSave(m);
     else if (m.kind === 'apply') resolveApply(m);
-    else if (m.kind === 'init' && m.cid) setInitFor(m.cid, m.total);
+    else if (m.kind === 'init' && m.cid && (fromDM(m) || m.by === m.owner)) setInitFor(m.cid, m.total);
     else if (m.kind === 'turn') resolveTurnMsg(m);
     else if (m.kind === 'claim') resolveClaim(m);
   }
@@ -6220,7 +6248,7 @@ function fxRead(el) {
   return out;
 }
 function crLabel(v) { return v === 0.125 ? '1/8' : v === 0.25 ? '1/4' : v === 0.5 ? '1/2' : String(v); }
-function condChips(cur, act, attrs, ro) { return `<div class="cond">${condsFor(cur).map(c => `<button data-act="${act}" ${attrs || ''} data-c="${c}"${pressed((cur || []).includes(c))}${dis(ro)} title="${esc(COND_RULES[c] || '')}">${c}</button>`).join('')}</div>`; }
+function condChips(cur, act, attrs, ro) { return `<div class="cond">${condsFor(cur).map(c => `<button data-act="${act}" ${attrs || ''} data-c="${esc(c)}"${pressed((cur || []).includes(c))}${dis(ro)} title="${esc(COND_RULES[c] || '')}">${esc(c)}</button>`).join('')}</div>`; }
 function viewCombat() {
   if (UI.view === 'table') return viewCombatPublic(true);
   if (!isDMish()) return viewCombatPlayer();
@@ -6265,7 +6293,7 @@ function viewCombat() {
     <details class="ctools" data-k="ctools"${window.matchMedia('(min-width: 701px)').matches ? ' open' : ''}><summary class="btn">Combat tools</summary><div class="row ctool"><button class="btn" data-act="csort"${dis(!cb.list.length)}>Sort</button><button class="btn" data-act="crollmon"${dis(!cb.list.some(c => c.kind === 'mon'))}>Roll monster initiative</button><button class="btn" data-act="cparty">Add the party</button><button class="btn" data-act="mbrowse">Add monsters</button>${last ? `<button class="btn" data-act="undo" title="${esc(last.label)}">Undo: ${esc(last.label.slice(0, 26))}</button>` : ''}<button class="btn danger" data-act="cend"${dis(!cb.list.length)}>End combat</button></div></details>
     <div class="row small"><label class="chk"><input type="checkbox" data-act="cskip"${cb.skipDead !== false ? ' checked' : ''}> Auto-skip dead monsters</label><label class="row" style="gap:6px">Effects count down at <select data-act="ctick" aria-label="Effects count down at">${opt('end', 'end of turn', cb.tick !== 'start')}${opt('start', 'start of turn', cb.tick === 'start')}</select></label></div>
     ${absentBanner(cb)}
-    ${pend.length ? `<div class="todo-box"><div class="lbl">Needs your call (no AC set for the target)</div>${pend.map((m, i) => `<div class="row" style="margin-top:4px"><span>${esc(m.who)} rolled <b>${m.total}</b> to hit ${esc(m.tgtName || '')} for ${m.dmg}</span><button class="btn sm" data-act="cpend" data-i="${i}" data-v="hit">Hit</button><button class="btn sm" data-act="cpend" data-i="${i}" data-v="miss">Miss</button></div>`).join('')}</div>` : ''}
+    ${pend.length ? `<div class="todo-box"><div class="lbl">Needs your call (no AC set for the target)</div>${pend.map((m, i) => `<div class="row" style="margin-top:4px"><span>${esc(m.who)} rolled <b>${esc(m.total)}</b> to hit ${esc(m.tgtName || '')} for ${esc(m.dmg)}</span><button class="btn sm" data-act="cpend" data-i="${i}" data-v="hit">Hit</button><button class="btn sm" data-act="cpend" data-i="${i}" data-v="miss">Miss</button></div>`).join('')}</div>` : ''}
     ${cb.list.length ? `<div class="clist">${rows}</div>` : `<div class="empty">No fight running. Add the party, then find monsters to fight.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn pri" data-act="mbrowse">Add monsters</button></div></div>`}
     <div class="panel stack"><div class="ph">With ${picks.length ? picks.length + ' selected' : 'the whole party'}</div>
       <div class="row"><input type="number" id="f-ma" min="0" placeholder="Amount" style="width:90px"><button class="btn sm" data-act="cmass" data-v="dmg"${dis(!picks.length)}${picks.length ? '' : ' title="Tick monsters or characters in the list first"'}>Damage</button><button class="btn sm" data-act="cmass" data-v="heal"${dis(!picks.length)}${picks.length ? '' : ' title="Tick monsters or characters in the list first"'}>Heal</button>${cb.list.some(c => c.kind === 'mon') ? `<button class="btn sm" data-act="chideall" data-v="1" title="${picks.some(c => c.kind === 'mon') ? 'Hide the ticked monsters' : 'Hide every monster'} from players">${picks.some(c => c.kind === 'mon') ? 'Hide ticked' : 'Hide all monsters'}</button><button class="btn sm" data-act="chideall" data-v="0" title="${picks.some(c => c.kind === 'mon') ? 'Show the ticked monsters' : 'Show every monster'} to players">${picks.some(c => c.kind === 'mon') ? 'Reveal ticked' : 'Reveal all'}</button><button class="btn sm" data-act="cmaskall" data-v="1" title="Players see them in the fight as Unknown creature">${picks.some(c => c.kind === 'mon') ? 'Hide what ticked are' : 'Hide what they are'}</button><button class="btn sm" data-act="cmaskall" data-v="0">${picks.some(c => c.kind === 'mon') ? 'Name ticked' : 'Show real names'}</button>` : ''}<span class="spacer"></span><button class="btn sm" data-act="crest" data-v="short">Short rest</button><button class="btn sm" data-act="crest" data-v="long">Long rest</button></div>
@@ -6279,7 +6307,7 @@ function viewCombat() {
   const reqs = Object.values(S.reqs || {}).sort((a, b) => b.at - a.at).slice(0, 3);
   const right = `<div class="stack rdet">
     ${sel ? `<div id="mdetail">${combatDetail(sel, cb)}</div>` : ''}
-    ${reqs.length ? `<div class="panel stack"><div class="ph">Roll requests</div>${reqs.map(q => `<div><b class="small">${esc(q.label)}${q.dc ? ' · DC ' + q.dc : ''}</b><div class="row small">${(q.keys || []).map(k => { const a = q.answers[k]; const t = findTarget('pc|' + k); return `<span class="pill ${a ? (a.pass === false ? 'bad' : 'acc') : ''}">${esc(t ? t.name : '?')}: ${a ? a.total + (a.pass == null ? '' : a.pass ? ' ✓' : ' ✗') : 'waiting'}</span>`; }).join('')}</div></div>`).join('')}</div>` : ''}
+    ${reqs.length ? `<div class="panel stack"><div class="ph">Roll requests</div>${reqs.map(q => `<div><b class="small">${esc(q.label)}${q.dc ? ' · DC ' + esc(q.dc) : ''}</b><div class="row small">${(q.keys || []).map(k => { const a = q.answers[k]; const t = findTarget('pc|' + k); return `<span class="pill ${a ? (a.pass === false ? 'bad' : 'acc') : ''}">${esc(t ? t.name : '?')}: ${a ? esc(a.total) + (a.pass == null ? '' : a.pass ? ' ✓' : ' ✗') : 'waiting'}</span>`; }).join('')}</div></div>`).join('')}</div>` : ''}
     <div class="panel stack"><div class="ph">Dice<span class="spacer"></span>${advSeg()}</div>
       <div class="row">${['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'].map(d => `<button class="btn sm" data-act="quick" data-x="1${d}">${d}</button>`).join('')}<label class="chk small"><input type="checkbox" data-act="priv"${UI.priv ? ' checked' : ''}> roll privately</label></div>
       <div class="log">${S.log.slice(0, 14).map(logRow).join('')}</div></div>
@@ -6288,7 +6316,7 @@ function viewCombat() {
 }
 function logRow(r) {
   if (r.text) return `<div class="lg txt${r.priv ? ' priv' : ''}"><span>${esc(r.text)}</span><span class="small muted">${r.priv ? 'private · ' : ''}${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>`;
-  return `<div class="lg${r.priv ? ' priv' : ''}"><div class="tot" style="${r.crit ? 'color:var(--brass)' : r.fail ? 'color:var(--danger)' : ''}">${r.total == null ? '' : r.total}</div><div class="grow"><b>${esc(r.who || 'Someone')}</b> <span class="muted">${esc(r.label)}</span><div class="small muted">${esc(r.detail)}</div></div><div class="small muted">${r.priv ? 'private · ' : ''}${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div></div>`;
+  return `<div class="lg${r.priv ? ' priv' : ''}"><div class="tot" style="${r.crit ? 'color:var(--brass)' : r.fail ? 'color:var(--danger)' : ''}">${r.total == null ? '' : esc(r.total)}</div><div class="grow"><b>${esc(r.who || 'Someone')}</b> <span class="muted">${esc(r.label)}</span><div class="small muted">${esc(r.detail)}</div></div><div class="small muted">${r.priv ? 'private · ' : ''}${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div></div>`;
 }
 function fxPanel(c) {
   const fx = fxPub(c);
@@ -7391,7 +7419,7 @@ function viewJoin() {
     ${mine.length ? `<div class="panel stack"><h3>Your campaigns</h3>${mine.map(c => `<div class="row"><b>${esc(c.name)}</b>${c.isDM ? '<span class="pill brass">DM</span>' : ''}<span class="small muted num">${esc(c.code)}</span><span class="spacer"></span><button class="btn pri" data-act="campopen" data-v="${esc(c.code)}">Open</button></div>`).join('')}</div>` : ''}
     <div class="grid2" style="align-items:start">
       <div class="panel stack"><h3>Join a campaign</h3>
-        <label class="field"><span class="lbl">Campaign code</span><input type="text" id="f-jcode" placeholder="e.g. K7Q2MX" autocomplete="off" style="text-transform:uppercase" value="${esc(S.prefillCode || '')}"></label>
+        <label class="field"><span class="lbl">Campaign code</span><input type="text" id="f-jcode" placeholder="e.g. K7Q2MXD4NP" autocomplete="off" style="text-transform:uppercase" value="${esc(S.prefillCode || '')}"></label>
         <label class="field"><span class="lbl">Your name</span><input type="text" id="f-jname" value="${esc(LS.get('pname', ''))}" placeholder="So the DM knows whose sheet is whose"></label>
         <button class="btn pri" data-act="campjoin">Join</button></div>
       <div class="panel stack"><h3>Start a campaign</h3>
@@ -7451,8 +7479,8 @@ Object.assign(ACT, {
     const nm = ($('#f-cdm').value || '').trim();
     if (nm) LS.set('pname', nm);
     try {
-      let code = randCode(6);
-      for (let i = 0; i < 5; i++) { const ex = await fbSoon(FB.fs.doc('campaigns/' + code).get()); if (!ex.exists) break; code = randCode(6); }
+      let code = randCode(10);
+      for (let i = 0; i < 5; i++) { const ex = await fbSoon(FB.fs.doc('campaigns/' + code).get()); if (!ex.exists) break; code = randCode(10); }
       const key = randCode(12);
       await FB.fs.doc('campaigns/' + code).set({ name, createdBy: FB.uid, created: Date.now() });
       await FB.fs.doc(`campaigns/${code}/private/key`).set({ k: key });
@@ -7617,11 +7645,30 @@ function mapPubPos(c) {
 }
 function mapSaveMeta(patch, quick) {
   if (!mapCanEdit() || !MAP.meta) return;
+  if (['cell', 'across', 'ox', 'oy'].some(k => k in patch)) mapRegrid(patch);
+  if (patch.marks) { const all = patch.marks; patch = Object.assign({}, patch, { marks: all.filter(m => !m.hidden) }); saveDM({ hmarks: all.filter(m => m.hidden) }); }   // hidden markers never go into the map doc players read
   MAP.meta = Object.assign({}, MAP.meta, patch);
   if (S.mode === 'live') queueWrite('campaign/map', patch, quick ? 120 : 350);
   else LS.set('map', MAP.meta);
   if ('reveal' in patch || 'fog' in patch || 'across' in patch || 'ox' in patch || 'oy' in patch) mapRepublish();
   queueRender();
+}
+/* a grid edit moves the squares under the picture (mapGeom shifts the first column when the offset crosses half a square). Put every token, marker and cleared square back on the same spot of the picture. */
+function mapRegrid(patch) {
+  const m0 = MAP.meta, G0 = mapGeom(m0), G1 = mapGeom(Object.assign({}, m0, patch));
+  if (G0.cell === G1.cell && G0.sx === G1.sx && G0.sy === G1.sy && G0.cols === G1.cols && G0.rows === G1.rows) return;
+  const mv = (p, sz) => p && p.m === m0.id ? { m: p.m, x: clamp(Math.round((G0.sx + (p.x + sz / 2) * G0.cell - G1.sx) / G1.cell - sz / 2), 0, Math.max(0, G1.cols - sz)), y: clamp(Math.round((G0.sy + (p.y + sz / 2) * G0.cell - G1.sy) / G1.cell - sz / 2), 0, Math.max(0, G1.rows - sz)) } : p;
+  for (const x of chars()) if (x.ch.play.pos && x.ch.play.pos.m === m0.id) savePlay(x.ch, { pos: mv(x.ch.play.pos, 1) });
+  if (isDMish()) { const cb = cbt(); let any = false; for (const c of cb.list) if (c.pos && c.pos.m === m0.id) { c.pos = mv(c.pos, monSize(c)); any = true; } if (any) saveCombat(cb); }
+  const mk = marksOf(m0); if (mk.some(m => m.pos && m.pos.m === m0.id)) patch.marks = mk.map(m => Object.assign({}, m, { pos: mv(m.pos, 1) }));
+  if (m0.reveal) {
+    const b0 = mapBits(m0, G0), b1 = new Uint8Array(Math.ceil(G1.cols * G1.rows / 8));
+    for (let y = 0; y < G1.rows; y++) for (let x = 0; x < G1.cols; x++) {
+      const ox = Math.floor((G1.sx + (x + 0.5) * G1.cell - G0.sx) / G0.cell), oy = Math.floor((G1.sy + (y + 0.5) * G1.cell - G0.sy) / G0.cell);
+      if (ox >= 0 && oy >= 0 && ox < G0.cols && oy < G0.rows && bitGet(b0, oy * G0.cols + ox)) bitSet(b1, y * G1.cols + x, true);
+    }
+    patch.reveal = mapBitsEncode(b1); patch.rc = G1.cols + 'x' + G1.rows;
+  }
 }
 /* fog or grid changed: refresh what players may know about monster squares */
 function mapRepublish() { if (isDMish() && S.mode === 'live' && S.me.isOwner) { const cb = cbt(); if (cb.list.length) saveInit(publicCombat(cb)); } }
@@ -7642,7 +7689,7 @@ function mapSubscribe(db, onChange) {
     if (d && q && (q.pending || q.inflight)) d = deepMerge(d, deepMerge(clone(q.inflight || {}), clone(q.pending || {})));
     if (d && !d.id) d = null;
     MAP.meta = d;
-    if (d) { S.known['campaign/map'] = true; mapLoadImage(d); }
+    if (d) { S.known['campaign/map'] = true; mapLoadImage(d); marksMigrate(); }
     onChange('map');
   }, () => { });
 }
@@ -7769,6 +7816,7 @@ async function mapPublish(data, w, h, grid, fname) {
   const id = uid('map');
   const parts = Math.ceil(data.length / MAP_PART);
   const meta = { id, name: String(fname || 'Map').replace(/\.[a-z0-9]+$/i, '').slice(0, 60), w, h, across: grid ? Math.round(w / grid.cell) : mapGuessAcross(w), cell: grid ? +grid.cell.toFixed(3) : 0, ox: grid ? +grid.ox.toFixed(2) : 0, oy: grid ? +grid.oy.toFixed(2) : 0, lines: !grid, auto: 1, ft: 5, fog: false, reveal: '', rc: '', parts, at: Date.now() };
+  saveDM({ hmarks: [] });   // a new picture starts without the old map's hidden markers
   await MAPDB.put('img:' + id, data);
   if (S.mode === 'live') {
     for (let i = 0; i < parts; i++) {
@@ -7792,6 +7840,7 @@ async function mapRemove() {
     await S.db.doc('campaign/map').set({ id: null, removed: Date.now() }).catch(() => { });
     for (let i = 0; i < MAP_MAXPARTS; i++) S.db.doc('campaign/mapimg-' + i).delete().catch(() => { });
   } else LS.set('map', null);
+  saveDM({ hmarks: [] });
   MAP.meta = null; MAP.img = ''; MAP.imgId = ''; MAP.sel = ''; MAP.view = null;
   mapRepublish(); queueRender();
 }
@@ -7816,7 +7865,7 @@ function mapTokens() {
       down: hp <= 0, conds: ch.play.cond || [], hpText: hp + ' / ' + D.maxHp, ac: D.ac,
     });
   }
-  for (const m of meta.marks || []) {
+  for (const m of marksOf(meta)) {
     if (m.hidden && !dm) continue;
     out.push({ key: 'mk|' + m.id, kind: 'mark', name: m.name, pos: at(m.pos), sz: 1, canMove: canAll, hidden: !!m.hidden, color: m.color, pct: 100, conds: [] });
   }
@@ -7838,10 +7887,12 @@ function mapTokens() {
   }
   return out;
 }
-/* DM markers (NPC, door, trap, loot…) live in the map doc: meta.marks = [{ id, name, color, hidden, pos }] */
+/* DM markers (NPC, door, trap, loot…) live in the map doc: meta.marks = [{ id, name, color, hidden, pos }]. Hidden ones are kept in dm/state (S.dm.hmarks) and merged back here for the DM. */
+const marksOf = meta => { const pub = (meta && meta.marks) || []; return isDMish() ? pub.concat(((S.dm || {}).hmarks || []).filter(h => !pub.some(m => m.id === h.id))) : pub; };
+function marksMigrate() { if (S.mode === 'live' && S.me.isOwner && S.dmClaimed && MAP.meta && (MAP.meta.marks || []).some(m => m.hidden)) mapSaveMeta({ marks: marksOf(MAP.meta) }); }   // hidden markers saved by older builds
 const MARK_COLORS = [['Red', '#e7716c'], ['Gold', '#f4c95d'], ['Green', '#7fcf8f'], ['Blue', '#7fb4f0'], ['Purple', '#c39be8']];
 const mapLocked = () => playerBound() && !!(MAP.meta || {}).plock;   // DM switched off player token moves
-function mapMark(key, patch) { mapSaveMeta({ marks: (MAP.meta.marks || []).map(m => 'mk|' + m.id === key ? Object.assign({}, m, patch) : m) }, true); }
+function mapMark(key, patch) { mapSaveMeta({ marks: marksOf(MAP.meta).map(m => 'mk|' + m.id === key ? Object.assign({}, m, patch) : m) }, true); }
 function mapTok(key) { return mapTokens().find(t => t.key === key) || null; }
 function mapMove(t, x, y) {
   const meta = MAP.meta; if (!meta || !t || !t.canMove) return;
@@ -8224,7 +8275,7 @@ function viewMap() {
         <label class="chk"><input type="checkbox" data-act="mapgrid" data-k="fog"${meta.fog ? ' checked' : ''}> Fog of war</label></div>
       <div class="row"><label class="chk"><input type="checkbox" data-act="maplock"${meta.plock ? '' : ' checked'}> Players can move their tokens</label></div>
       <div class="stack"><div class="lbl">DM markers</div>
-        ${(meta.marks || []).map(m => `<div class="row"><span class="tdot mark" style="background:${esc(m.color)};border-color:rgba(0,0,0,.6);color:#14110c;border-radius:22%">${esc(mapLabel(m.name))}</span><span class="grow small">${esc(m.name)}${m.hidden ? ' <span class="muted">(hidden)</span>' : ''}</span><button class="btn ghost sm" data-act="markhide" data-v="${esc(m.id)}">${m.hidden ? 'Show' : 'Hide'}</button><button class="btn ghost sm danger" data-act="markdel" data-v="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`).join('')}
+        ${marksOf(meta).map(m => `<div class="row"><span class="tdot mark" style="background:${esc(m.color)};border-color:rgba(0,0,0,.6);color:#14110c;border-radius:22%">${esc(mapLabel(m.name))}</span><span class="grow small">${esc(m.name)}${m.hidden ? ' <span class="muted">(hidden)</span>' : ''}</span><button class="btn ghost sm" data-act="markhide" data-v="${esc(m.id)}">${m.hidden ? 'Show' : 'Hide'}</button><button class="btn ghost sm danger" data-act="markdel" data-v="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`).join('')}
         <div class="row"><input type="text" id="f-mark-name" maxlength="40" placeholder="NPC, door, trap, loot…" aria-label="Marker name" style="width:150px"><select id="f-mark-col" aria-label="Marker colour">${MARK_COLORS.map(([l, c]) => opt(c, l)).join('')}</select><label class="chk small"><input type="checkbox" id="f-mark-hid"> Hidden from players</label><button class="btn sm" data-act="markadd">Add marker</button></div>
         <span class="small muted">A new marker waits under “Not on the map” until you place it. Hidden markers stay off players’ screens until you show them.</span></div>
       ${meta.fog ? `<div class="row"><button class="btn sm" data-act="mapfogall" data-v="1">Reveal everything</button><button class="btn sm" data-act="mapfogall" data-v="0">Cover everything</button><span class="small muted">Then use Reveal and Hide on the toolbar.</span></div>` : ''}
@@ -8301,10 +8352,10 @@ Object.assign(ACT, {
     if (!MAP.meta || !nm) { toastMsg('Give the marker a name first.'); return; }
     const color = (document.getElementById('f-mark-col') || {}).value, hidden = !!(document.getElementById('f-mark-hid') || {}).checked;
     document.getElementById('f-mark-name').value = '';
-    mapSaveMeta({ marks: (MAP.meta.marks || []).concat([{ id: uid('mk'), name: nm, color: MARK_COLORS.some(c => c[1] === color) ? color : MARK_COLORS[0][1], hidden, pos: null }]) });
+    mapSaveMeta({ marks: marksOf(MAP.meta).concat([{ id: uid('mk'), name: nm, color: MARK_COLORS.some(c => c[1] === color) ? color : MARK_COLORS[0][1], hidden, pos: null }]) });
   },
-  markhide(el) { const m = (MAP.meta.marks || []).find(m => m.id === el.dataset.v); if (m) mapMark('mk|' + m.id, { hidden: !m.hidden }); },
-  markdel(el) { if (MAP.sel === 'mk|' + el.dataset.v) MAP.sel = ''; mapSaveMeta({ marks: (MAP.meta.marks || []).filter(m => m.id !== el.dataset.v) }); },
+  markhide(el) { const m = marksOf(MAP.meta).find(m => m.id === el.dataset.v); if (m) mapMark('mk|' + m.id, { hidden: !m.hidden }); },
+  markdel(el) { if (MAP.sel === 'mk|' + el.dataset.v) MAP.sel = ''; mapSaveMeta({ marks: marksOf(MAP.meta).filter(m => m.id !== el.dataset.v) }); },
   mapdetect() { mapDetectNow(false); },
   mapfogall(el) {
     const G = mapGeom(); const arr = new Uint8Array(Math.ceil(G.cols * G.rows / 8));
@@ -8374,6 +8425,13 @@ ACT.dmclear = function () {
   saveDmSet(ch, {});
   pushUndo('Clear the DM numbers', () => { const c2 = C(); if (c2 && c2.id === id) saveDmSet(c2, JSON.parse(prev)); });
   toastMsg('Calculated values are back.');
+};
+ACT.froll = function (el) {
+  const ch = C(); if (!ch) return; const x = getD(ch).features.find(f => f.key === el.dataset.key); if (!x || !x.f.die) return;
+  const n = rnd(x.f.die), row = x.f.opts.find(o => n >= o.lo && n <= o.hi);
+  if (!row) { toastMsg(`Rolled ${n}: no row for that number, pick one instead.`); return; }
+  ch.choices[x.key] = row.n; commit(ch);
+  sendMsg({ kind: 'roll', who: ch.name, label: x.n + ' (d' + x.f.die + ')', total: n, detail: row.n });
 };
 ACT.gchoice = function (el) { const ch = C(); if (!ch) return; const k = el.dataset.k; if (el.value) ch.choices[k] = el.value; else delete ch.choices[k]; commit(ch); };
 ACT.michoice = function (el) {
@@ -8668,6 +8726,7 @@ Object.assign(ACT, {
 });
 /* the DM's screen acts on players' turn messages */
 function resolveTurnMsg(m) {
+  if (m.owner && !fromDM(m) && m.by !== m.owner) return;   // a player acts only for their own character
   const cb = cbt();
   if (m.act === 'comp') {   // a player's companion joins the fight as a monster-type combatant that player owns
     const k = m.comp || {}, x = findChar(m.cid, m.owner); if (!x || cb.list.some(c => c.own === m.owner && c.ocid === m.cid && c.ck === k.id)) return;
@@ -8950,7 +9009,7 @@ function pollTally(poll) {
   const out = Object.fromEntries(poll.opts.map(o => [o.id, { y: [], m: [], n: [] }]));
   for (const [owner, doc] of Object.entries(S.docs)) {
     const pv = doc && doc.poll; if (!pv || pv.pid !== poll.id) continue;
-    for (const o of poll.opts) { const a = out[o.id][(pv.v || {})[o.id]]; if (a) a.push(playerName(owner)); }
+    for (const o of poll.opts) { const k = (pv.v || {})[o.id]; if (k === 'y' || k === 'm' || k === 'n') out[o.id][k].push(playerName(owner)); }
   }
   return out;
 }
@@ -9323,7 +9382,7 @@ const PDF_TEXTS = [['Player', 'player'], ['Features and traits', 'features'], ['
 async function charFromPdf(file, rs) {
   if (!window.pdfjsLib) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = PDFJS + 'pdf.min.js'; s.onload = ok; s.onerror = () => no(new Error('Couldn’t load the PDF reader. Check your internet connection and try again.')); document.head.appendChild(s); });
   pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
-  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
   const raw = {}, orig = {};
   const add = (o, v) => { const n = String(o).toLowerCase().replace(/[^a-z0-9]/g, ''); const t = (Array.isArray(v) ? v.join(', ') : String(v == null ? '' : v)).trim(); if (n && (t || !raw[n])) { raw[n] = t; orig[n] = o.trim(); } };
   for (const [n, a] of Object.entries(await doc.getFieldObjects() || {})) add(n, (a.find(w => w.value) || {}).value);   // a field with widgets lists a parent entry (no value) before its widgets
@@ -10052,6 +10111,8 @@ Object.assign(ACT, {
   prepspells(el) { UI.cur = { cid: el.dataset.cid, owner: el.dataset.owner }; LS.set('cur', UI.cur); UI.view = 'chars'; UI.tab = 'sheet'; UI.sec = 'spells'; UI.prepOn = true; queueRender(); window.scrollTo(0, 0); },
   spprep() { UI.prepOn = !UI.prepOn; queueRender(); },
 });
+/* Build 40: review fixes. Escaped roll numbers and conditions; pdf.js without eval; the DM's window ignores req/res and turn acts that a non-DM sends for someone else's character (fromDM, S.dm.uids);
+   hidden map markers live in dm/state (S.dm.hmarks, marksOf); a grid edit remaps tokens and fog (mapRegrid); Sleep's public line names only who falls asleep; poll votes are y, m or n; campaign codes are 10 characters (6 still join). */
 </script>
 </body>
 </html>
