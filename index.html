@@ -1619,13 +1619,21 @@ function grantByRes(D, rk) {
   return null;
 }
 
-/* ===== derived sheet ===== */
+/* flexible species increase (Monsters of the Multiverse): +2 and +1, or +1 to three scores, stored in ch.spBonus. A homebrew species with no ab/abChoice whose "Ability Score Increase" text says so gets { flex: 1 } */
+const FLEX_RE = /(?:ability scores?|increase)[^.]*?(?:(?:\b2\b|\+2)[^.]*?(?:different|another|other)[^.]*?(?:\b1\b|\+1)|three[^.]*?(?:\b1\b|\+1))/i;
+function withFlex(sp) {
+  if (!sp || !sp.pack || sp.abChoice || Object.keys(sp.ab || {}).length) return sp;
+  const txt = [...(sp.traits || []).filter(t => /ability score increase/i.test(t.n)).map(t => t.d), sp.d];
+  return txt.some(t => FLEX_RE.test(String(t || '').replace(/\s+/g, ' '))) ? Object.assign({}, sp, { abChoice: { flex: 1 } }) : sp;
+}
+/* picks valid when +2/+1 or +1/+1/+1; 'open' while short of 3, 'bad' on two +2s or more than 3 */
+function flexState(b) { const v = ABIL.map(a => +(b || {})[a] || 0).filter(Boolean); const t = sum(v); return t > 3 || v.some(x => x > 2) || v.filter(x => x === 2).length > 1 ? 'bad' : t === 3 ? 'ok' : 'open'; }
 function derive(ch) {
   const D = { warn: [] };
   const R = registry(ch.ruleset);
   const is24 = ch.ruleset === '2024';
   const encMode = (typeof S === 'object' && S && S.settings && S.settings.enc) || 'standard';   // table rule: off, standard or variant
-  const sp = look(ch, 'species', ch.species);
+  const sp = withFlex(look(ch, 'species', ch.species));
   const sub = subOf(ch, sp, ch.sub);
   const bg = look(ch, 'backgrounds', ch.bg);
   D.sp = sp; D.sub = sub; D.bg = bg;
@@ -2136,7 +2144,8 @@ function audit(ch, D) {
   else if (!sp) add('species', 'Your species isn’t in the current content. Choose another.', 1);
   else {
     if ((sp.subs || []).length && !D.sub) add('species', `Choose a ${is24 ? 'lineage' : 'subrace'} for ${sp.name}.`);
-    if (sp.abChoice) { const n = ABIL.filter(a => ch.spBonus[a]).length; if (n < sp.abChoice.n) add('species', `Pick ${pl(sp.abChoice.n - n, 'ability score')} for your species.`); }
+    if (sp.abChoice && sp.abChoice.flex) { const st = flexState(ch.spBonus); if (st === 'bad') add('species', 'Your species ability increases must be +2 and +1, or +1 to three different scores.', 1); else if (st === 'open') add('species', 'Pick your species ability increases: +2 and +1, or +1 to three scores.'); }
+    else if (sp.abChoice) { const n = ABIL.filter(a => ch.spBonus[a]).length; if (n < sp.abChoice.n) add('species', `Pick ${pl(sp.abChoice.n - n, 'ability score')} for your species.`); }
     if (sp.skillChoice) { const n = (ch.skills.species || []).length; if (n < sp.skillChoice.n) add('species', `Pick ${pl(sp.skillChoice.n - n, 'species skill')}.`); }
     if (is24 && sp.originFeat && !ch.originFeat) add('species', 'Choose your origin feat.');
   }
@@ -3314,7 +3323,9 @@ function stepSpecies(ch, D, ro) {
   out += lineageSpellPanel(ch, D, ro);
   const abTxt = [...Object.entries(sp.ab || {}), ...Object.entries((sub && sub.ab) || {})].map(([a, v]) => ABN[a] + ' ' + sgn(v)).join(', ');
   let picks = '';
-  if (sp.abChoice) {
+  if (sp.abChoice && sp.abChoice.flex) {
+    picks += `<div class="stack"><span class="lbl">Ability score increases: +2 and +1, or +1 to three scores</span><div class="row">${ABIL.map(a => `<label class="field" style="width:120px"><span class="small">${ABN[a]}</span><select data-act="spflex" data-a="${a}"${dis(ro)}>${opt('', '—', !ch.spBonus[a])}${[1, 2].map(n => opt(n, '+' + n, +ch.spBonus[a] === n)).join('')}</select></label>`).join('')}</div></div>`;
+  } else if (sp.abChoice) {
     const chosen = ABIL.filter(a => ch.spBonus[a]);
     picks += `<div class="stack"><span class="lbl">Choose ${sp.abChoice.n} abilities to raise by ${sp.abChoice.amt}</span><div class="row">${ABIL.filter(a => !(sp.abChoice.not || []).includes(a)).map(a => `<label class="chk"><input type="checkbox" data-act="spab" data-v="${a}"${ch.spBonus[a] ? ' checked' : ''}${dis(ro || (!ch.spBonus[a] && chosen.length >= sp.abChoice.n))}> ${ABN[a]}</label>`).join('')}</div></div>`;
   }
@@ -4019,7 +4030,7 @@ const FORMS = {
   items: [['name', 'Name', 'text'], ['cat', 'Kind', 'select', [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']]], ['cost', 'Cost', 'text'], ['wt', 'Weight (lb.)', 'num'], ['rar', 'Rarity', 'select', [['', '—'], ['Common', 'Common'], ['Uncommon', 'Uncommon'], ['Rare', 'Rare'], ['Very Rare', 'Very rare'], ['Legendary', 'Legendary'], ['Artifact', 'Artifact']]], ['att', 'Requires attunement', 'bool'],
     ['w.cat', 'Weapon category', 'select', [['simple', 'Simple'], ['martial', 'Martial']]], ['w.rng', 'Melee or ranged', 'select', [['melee', 'Melee'], ['ranged', 'Ranged']]], ['w.dmg', 'Weapon damage (e.g. 1d8)', 'text'], ['w.dt', 'Damage type', 'text'], ['w.props', 'Properties (comma separated)', 'csv'], ['w.range', 'Range (e.g. 80/320)', 'text'], ['w.two', 'Two-handed damage', 'text'], ['w.mastery', 'Mastery', 'text'],
     ['a.cat', 'Armor category', 'select', [['light', 'Light'], ['medium', 'Medium'], ['heavy', 'Heavy']]], ['a.base', 'Base AC (shield: bonus)', 'num'], ['a.dex', 'Adds Dexterity', 'bool'], ['a.max', 'Max Dex bonus (blank = none)', 'num'], ['a.str', 'Strength needed', 'num'], ['a.stl', 'Stealth disadvantage', 'bool'], ['d', 'Description', 'textarea']],
-  species: [['name', 'Name', 'text'], ['size', 'Size', 'text'], ['speed', 'Speed (ft.)', 'num'], ['dv', 'Darkvision (ft.)', 'num'], ['ab', 'Ability bonuses (2014 style)', 'abil'], ['abChoice.n', 'Extra abilities the player picks', 'num'], ['abChoice.amt', '…raised by', 'num'], ['langs', 'Languages (comma separated)', 'csv'], ['langChoice', 'Extra languages to choose', 'num'], ['skills', 'Skill proficiencies', 'skills'], ['skillChoice.n', 'Skills the player picks', 'num'], ['hpLv', 'Extra HP per level', 'num'], ['originFeat', 'Grants an origin feat (2024 human style)', 'bool'], ['traits', 'Traits', 'rows', [['n', 'Name', 'text'], ['l', 'Level', 'num'], ACT_SEL, ['d', 'Description', 'textarea']]]],
+  species: [['name', 'Name', 'text'], ['size', 'Size', 'text'], ['speed', 'Speed (ft.)', 'num'], ['dv', 'Darkvision (ft.)', 'num'], ['ab', 'Ability bonuses (2014 style)', 'abil'], ['abChoice.n', 'Extra abilities the player picks', 'num'], ['abChoice.amt', '…raised by', 'num'], ['abChoice.flex', 'Player picks +2/+1 or +1/+1/+1 (Monsters of the Multiverse style)', 'bool'], ['langs', 'Languages (comma separated)', 'csv'], ['langChoice', 'Extra languages to choose', 'num'], ['skills', 'Skill proficiencies', 'skills'], ['skillChoice.n', 'Skills the player picks', 'num'], ['hpLv', 'Extra HP per level', 'num'], ['originFeat', 'Grants an origin feat (2024 human style)', 'bool'], ['traits', 'Traits', 'rows', [['n', 'Name', 'text'], ['l', 'Level', 'num'], ACT_SEL, ['d', 'Description', 'textarea']]]],
   subspecies: [['name', 'Name', 'text'], ['of', 'Belongs to species', 'species'], ['ab', 'Ability bonuses', 'abil'], ['speed', 'Speed override (ft.)', 'num'], ['dv', 'Darkvision (ft.)', 'num'], ['hpLv', 'Extra HP per level', 'num'], ['skills', 'Skill proficiencies', 'skills'], ['traits', 'Traits', 'rows', [['n', 'Name', 'text'], ['l', 'Level', 'num'], ACT_SEL, ['d', 'Description', 'textarea']]]],
   backgrounds: [['name', 'Name', 'text'], ['skills', 'Skill proficiencies', 'skills'], ['tools', 'Tool proficiencies (comma separated)', 'csv'], ['langChoice', 'Languages to choose', 'num'], ['abOpts', 'Ability scores it can raise (2024 style, pick 3)', 'abchecks'], ['feat', 'Origin feat', 'feat'], ['featNote', 'Feat note', 'text'], ['feature.n', 'Feature name', 'text'], ['feature.d', 'Feature description', 'textarea'], ['gold', 'Starting gold', 'num'], ['equipText', 'Starting equipment (text)', 'textarea'], ['d', 'Description', 'textarea']],
   classes: [['name', 'Name', 'text'], ['hd', 'Hit die', 'select', [['6', 'd6'], ['8', 'd8'], ['10', 'd10'], ['12', 'd12']]], ['saves', 'Saving throws', 'abchecks'], ['armor', 'Armor (comma separated)', 'csv'], ['weapons', 'Weapons (comma separated)', 'csv'], ['tools', 'Tools (comma separated)', 'csv'], ['skills.n', 'Skills to choose', 'num'], ['skills.from', '…from these', 'skills'],
@@ -4059,7 +4070,7 @@ function hbEntryFromForm(type, x) {
   if (type === 'classes' && Array.isArray(x.list)) { x.list = x.list.map(r => r.s).filter(Boolean); if (!x.list.length) delete x.list; }
   if ((type === 'classes' || type === 'subclasses') && Array.isArray(x.features)) x.features = x.features.map(f => { const g = Object.assign({}, f); if (g.umax != null && g.umax !== '') g.uses = { max: g.umax, reset: g.ureset === 'short' ? 'short' : 'long' }; delete g.umax; delete g.ureset; return g; });
   if ((type === 'classes' || type === 'subclasses') && !(x.resources || []).length) delete x.resources;
-  if (type === 'species' && x.abChoice && !+x.abChoice.n) delete x.abChoice;
+  if (type === 'species' && x.abChoice) { if (x.abChoice.flex) x.abChoice = { flex: 1 }; else if (!+x.abChoice.n) delete x.abChoice; else delete x.abChoice.flex; }
   if (type === 'species' && x.skillChoice && !+x.skillChoice.n) delete x.skillChoice; else if (type === 'species' && x.skillChoice && !x.skillChoice.from) x.skillChoice.from = 'any';
   if (type === 'classes' && x.spell && !x.spell.ab) x.spell = null;
   if (type === 'subclasses' && x.spell && !x.spell.ab) delete x.spell;
@@ -5481,6 +5492,7 @@ const ACT = {
     ch.ruleset = el.dataset.v; commit(ch);
   },
   hpmode(el) { const ch = C(); ch.hpMode = el.dataset.v; commit(ch); },
+  spflex(el) { const ch = C(); const a = el.dataset.a, v = +el.value; if (v) ch.spBonus[a] = v; else delete ch.spBonus[a]; commit(ch); },
   spab(el) { const ch = C(); const D = getD(ch); const a = el.dataset.v; if (ch.spBonus[a]) delete ch.spBonus[a]; else ch.spBonus[a] = (D.sp.abChoice || {}).amt || 1; commit(ch); },
   lang(el) { const ch = C(); toggleIn(ch, 'langs', el.dataset.v); commit(ch); },
   bgfeatasi(el) { const ch = C(), bg = look(ch, 'backgrounds', ch.bg); ch.bgFeatAsi = asiSet(bg && look(ch, 'feats', bg.feat), ch.bgFeatAsi, +el.dataset.i || 0, el.value); commit(ch); },
