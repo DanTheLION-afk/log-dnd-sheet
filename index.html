@@ -468,6 +468,29 @@ button.vital:hover { border-color: var(--accent); }
 .mapstage .mapimg, .mapstage canvas { position: absolute; left: 0; top: 0; display: block; max-width: none; pointer-events: none; }
 .maptoks { position: absolute; left: 0; top: 0; }
 .mapover { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.mapdraw { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.mapover .tsq { fill: rgba(244, 201, 93, .16); stroke: none; }
+.mapover .lug { stroke: #5bc2a6; fill: none; opacity: .85; }
+.mapview.tool-draw, .mapview.tool-lineup { cursor: crosshair; }
+.tok .ti { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; display: none; place-items: center; pointer-events: none; }
+.tok.ico .ti { display: grid; }
+.tok.ico .tl { display: none; }
+.tok .ti img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tok.ico:not(.pic) .ti img { width: 76%; height: 76%; object-fit: contain; }
+.tok .ti svg { width: 68%; height: 68%; }
+.mapgrp { border-top: 1px solid var(--line); padding-top: 8px; }
+.mapgrp > summary { cursor: pointer; font-family: var(--f-label); font-weight: 700; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 8px; }
+.icopick { display: flex; flex-wrap: wrap; gap: 4px; }
+.icopick .btn.ico { width: 32px; min-height: 32px; padding: 3px; justify-content: center; font-size: 11px; }
+.icopick .btn.ico svg, .icopick .btn.ico img, .tdot svg, .tdot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.myico { display: inline-flex; align-items: center; gap: 2px; }
+.tdot.ico { border-radius: 6px; padding: 2px; background: var(--surface-2); }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); padding: 0; cursor: pointer; }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+input[type=color] { width: 40px; height: 30px; padding: 1px 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; }
+.mapempty .lbl { color: #cfdad4; }
+.mapedit { gap: 8px; }
+.mapset .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mapover .ruler { stroke: #f4c95d; stroke-linecap: round; stroke-dasharray: 0.01 1.6; fill: none; }
 .mapover .ruler.path { stroke: #ffffff; opacity: .85; }
 .mapover .rdot { fill: #f4c95d; }
@@ -495,7 +518,7 @@ button.vital:hover { border-color: var(--accent); }
 .maphint .btn { background: #f3f6f4; color: #16201c; border-color: transparent; flex: none; }
 .tok.hid { opacity: .55; border-style: dashed; }
 .tok.down { filter: grayscale(1); opacity: .6; }
-.tok.down .tl::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.6em; color: #a33a34; }
+.tok.down::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.6em; color: #a33a34; pointer-events: none; }
 .tok.drag { transition: none; cursor: grabbing; z-index: 5; box-shadow: 0 8px 18px rgba(0,0,0,.55); }
 .tok .tl { position: relative; pointer-events: none; }
 .tok .thp { position: absolute; left: 12%; right: 12%; bottom: -.38em; height: .2em; border-radius: 99px; background: rgba(0,0,0,.55); overflow: hidden; pointer-events: none; }
@@ -3090,6 +3113,7 @@ async function startLive({ db, user, room, dl }, onChange) {
     onChange('stash');
   }, () => {});
   mapSubscribe(db, onChange);
+  mapIconsSubscribe(db, onChange);
   if (room) {
     try {
       room.on('roll', msg => {
@@ -5704,19 +5728,20 @@ function onChange(ev) {
     commit(ch);
     return;
   }
-  if (el.dataset.act && (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'number' || ((el.type === 'text' || el.type === 'search' || el.tagName === 'TEXTAREA') && !LIVE_ACTS.includes(el.dataset.act)))) {
+  if (el.dataset.act && (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'number' || el.type === 'color' || ((el.type === 'text' || el.type === 'search' || el.tagName === 'TEXTAREA') && !LIVE_ACTS.includes(el.dataset.act)))) {
     const fn = ACT[el.dataset.act];
     if (fn) fn(el, ev);
   }
   if (el.id === 'f-files' || el.id === 'f-folder') readImportFiles(el.files);
   if (el.id === 'f-mapfile' && el.files && el.files[0]) { mapUpload(el.files[0]); el.value = ''; }
+  if (el.id === 'f-mapicon' && el.files && el.files[0]) { mapIconUpload(el.files[0]); el.value = ''; }
   if (el.id === 'f-pic' && el.files && el.files[0]) { picUpload(el.files[0]); el.value = ''; }
   if (el.id === 'f-hoimg') { UI.hoFile = el.files && el.files[0] || null; queueRender(); }
 }
 function onClick(ev) {
   const el = ev.target.closest('[data-act]');
   if (!el) return;
-  if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'number' || el.type === 'search' || el.type === 'text') return;
+  if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'number' || el.type === 'search' || el.type === 'text' || el.type === 'color') return;
   if (el.disabled) return;
   flushTyping();
   const fn = ACT[el.dataset.act];
@@ -5803,7 +5828,7 @@ function publicCombat(cb) {
     round: cb.round || 1, cur: cur && !cur.hidden ? cur.id : null, unseen: !!(cur && cur.hidden),
     list: cb.list.filter(c => !c.hidden).map(c => c.kind === 'lair' ? { id: c.id, kind: 'lair', name: lairPub(cb, c), init: c.init == null ? null : c.init }
       : c.kind === 'mon'
-      ? { id: c.id, kind: 'mon', name: pubName(c), init: c.init == null ? null : c.init, st: healthWord(c), cond: c.cond || [], fx: fxPub(c), surp: c.surp ? 1 : 0, sz: monSize(c), pos: mapPubPos(c), own: c.own || '' }
+      ? { id: c.id, kind: 'mon', name: pubName(c), init: c.init == null ? null : c.init, st: healthWord(c), cond: c.cond || [], fx: fxPub(c), surp: c.surp ? 1 : 0, sz: monSize(c), ic: String(c.ic || '').slice(0, 40), pos: mapPubPos(c), own: c.own || '' }
       : { id: c.id, kind: 'pc', name: liveName(c), init: c.init == null ? null : c.init, cid: c.cid, owner: c.owner, fx: fxPub(c), surp: c.surp ? 1 : 0 }),
   };
 }
@@ -7633,10 +7658,51 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
    Monsters keep their square on the DM's fight (c.pos) and reach players through the public turn order,
    minus hidden monsters and anything still under fog. Player characters keep theirs in play.pos, which each
    player may write, so players move their own tokens without the DM's device having to be open. */
-const MAP = { meta: null, img: '', imgId: '', loading: '', sel: '', tool: 'move', placing: '', view: null, el: null, pings: [], asPlayer: false, tv: false, unsub: null, localBooted: false, g: null, later: false, gridKey: '', fogKey: '', shape: 'ruler', tft: 20, tmpl: null };
+const MAP = { meta: null, img: '', imgId: '', loading: '', sel: '', tool: 'move', placing: '', view: null, el: null, pings: [], asPlayer: false, tv: false, unsub: null, localBooted: false, g: null, later: false, gridKey: '', fogKey: '', shape: 'ruler', tft: 20, tmpl: null, icons: {}, newIc: '', dsh: 'pen', dcol: '#e7716c', dw: 6, dfill: false, dsnap: true, drawKey: '', lu: 3 };
 const MAP_PART = 900000, MAP_MAXPARTS = 4, MAP_MAXDIM = 2400;
 const MAP_SIZES = { tiny: 1, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 };
 const MAP_HEALTH = { Healthy: 100, Hurt: 72, Bloodied: 45, Critical: 18, Down: 0 };
+const MAP_HEX = /^#[0-9a-f]{6}$/i;
+const mapSz = v => clamp(Math.round(+v) || 1, 1, 4);   // a token's size in squares
+const MAP_ICON_MAX = 24, MAP_ICON_BYTES = 30000, MAP_DRAW_MAX = 300, MAP_DRAW_BYTES = 200000;
+/* built-in token icons: 24x24 line art in the colour of the token (campaign/mapicons holds the DM's own pictures) */
+const MAP_ICONS = {
+  door: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16"/><circle cx="15" cy="12.5" r=".9" fill="currentColor"/>',
+  trap: '<path d="M3 20h18M5 20l2-9 2 9M10 20l2-12 2 12M15 20l2-9 2 9"/>',
+  chest: '<path d="M4 11V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M3 11h18v8H3zM12 11v3"/>',
+  fire: '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.5 1 2 2 2 0-3-1-5 1-8z"/>',
+  water: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  skull: '<path d="M5 12a7 7 0 0 1 14 0c0 2-1 3-2 3.5V19H7v-3.5C6 15 5 14 5 12z"/><circle cx="9.5" cy="12" r="1.3"/><circle cx="14.5" cy="12" r="1.3"/><path d="M10 19v-2M14 19v-2"/>',
+  key: '<circle cx="8" cy="8" r="4"/><path d="M11 11l9 9M16 16l2-2M18.5 18.5l2-2"/>',
+  stairs: '<path d="M3 20h5v-4h5v-4h5V8h3"/>',
+  campfire: '<path d="M12 3c.5 3 3.5 3.5 3.5 6.5a3.5 3.5 0 0 1-7 0c0-1.5.8-2.3 1.5-3 .2 1 .7 1.5 1.3 1.5 0-2-.8-3 .7-5z"/><path d="M4 20l16-4M4 16l16 4"/>',
+  tree: '<path d="M12 21v-6M12 3l6 7h-3l4 5H5l4-5H6z"/>',
+  rock: '<path d="M4 18l2-7 4-5 6 1 4 6-2 5z"/><path d="M10 6l2 6 5 1"/>',
+  barrel: '<path d="M7 4h10M7 20h10M7 4c-2 4-2 12 0 16M17 4c2 4 2 12 0 16"/><path d="M5.5 9h13M5.5 15h13"/>',
+  table: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M6 17v3M18 17v3"/>',
+  altar: '<path d="M5 8h14v3H5zM8 11v7M16 11v7M6 18h12M12 3v3"/>',
+  torch: '<path d="M10 21l1.2-9h1.6L14 21z"/><path d="M12 11c-3-2-1.5-5.5 0-8 .5 2.5 3 4 0 8z"/>',
+  potion: '<path d="M9 3h6M10 3v5l-4.5 9a3 3 0 0 0 2.7 4h7.6a3 3 0 0 0 2.7-4L14 8V3"/><path d="M7.5 14h9"/>',
+  book: '<path d="M5 4h13v14H7a2 2 0 0 0-2 2z"/><path d="M5 20a2 2 0 0 0 2 2h11v-4"/>',
+  flag: '<path d="M6 21V4M6 4h12l-3 4 3 4H6"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  question: '<path d="M8.5 9a3.5 3.5 0 1 1 5.2 3c-1 .7-1.7 1.3-1.7 2.5"/><circle cx="12" cy="18.5" r=".9" fill="currentColor"/>',
+  exclaim: '<path d="M12 4v10"/><circle cx="12" cy="18.5" r="1" fill="currentColor"/>',
+  sword: '<path d="M20 4l-1 6-9 9-5-5 9-9z"/><path d="M6 14l4 4M4 20l3-3"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  crown: '<path d="M4 18l-1-10 5 4 4-7 4 7 5-4-1 10zM4 21h16"/>',
+  web: '<path d="M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13"/><path d="M12 7.5l4.5 4.5-4.5 4.5L7.5 12z"/>',
+};
+/* "Blank map" surfaces: a flat colour and two tints that are laid over random squares */
+const MAP_SURF = { stone: ['#8e8b85', '#a09d96', '#7a7770'], grass: ['#5f8a4b', '#6b9655', '#527a40'], parchment: ['#dccaa0', '#e4d4ae', '#d0bd90'], dark: ['#24272c', '#2c3036', '#1d2024'] };
+const mapBuiltin = id => Object.prototype.hasOwnProperty.call(MAP_ICONS, id);
+/* an icon as markup: a built-in SVG, or one of the DM's pictures (only when its data URL passes PIC_RE); '' when the id is unknown or deleted, so the token falls back to initials */
+function mapIconHtml(id) {
+  if (mapBuiltin(id)) return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MAP_ICONS[id]}</svg>`;
+  const u = typeof id === 'string' && id ? MAP.icons[id] : null;
+  return u && PIC_RE.test(u.d) ? `<img src="${u.d}" alt="" draggable="false">` : '';
+}
+const mapIconName = id => mapBuiltin(id) ? cap(id) : ((MAP.icons[id] || {}).n || 'My icon');
 
 /* a separate small database for map pictures, so they never mix with homebrew */
 const MAPDB = {
@@ -7668,7 +7734,7 @@ function mapGeom(meta) {
   const cols = Math.max(1, Math.ceil((meta.w - ox) / cell) + (ox > 0.5 ? 1 : 0));
   const rows = Math.max(1, Math.ceil((meta.h - oy) / cell) + (oy > 0.5 ? 1 : 0));
   const sx = ox > 0.5 ? ox - cell : ox, sy = oy > 0.5 ? oy - cell : oy;   // where column 0 / row 0 start
-  return { cell, cols, rows, sx, sy, ft: +meta.ft || 5 };
+  return { cell, cols, rows, sx, sy, ft: +meta.ft || 5, diag: meta.diag === '5-10-5' };
 }
 function mapBits(meta, G) {
   meta = meta || MAP.meta; G = G || mapGeom(meta);
@@ -7685,7 +7751,7 @@ function mapSeen(cx, cy) {
   const G = mapGeom(meta); if (cx < 0 || cy < 0 || cx >= G.cols || cy >= G.rows) return false;
   return bitGet(mapBits(meta, G), cy * G.cols + cx);
 }
-function monSize(c) { const d = monDef(c); return (d && MAP_SIZES[String(d.size || '').toLowerCase().split(' ')[0]]) || 1; }
+function monSize(c) { const o = Math.round(+(c && c.sz)); if (o >= 1 && o <= 4) return o; const d = monDef(c); return (d && MAP_SIZES[String(d.size || '').toLowerCase().split(' ')[0]]) || 1; }
 /* what the public turn order may say about a monster's square */
 function mapPubPos(c) {
   const meta = MAP.meta, p = c && c.pos;
@@ -7709,9 +7775,9 @@ function mapRegrid(patch) {
   const m0 = MAP.meta, G0 = mapGeom(m0), G1 = mapGeom(Object.assign({}, m0, patch));
   if (G0.cell === G1.cell && G0.sx === G1.sx && G0.sy === G1.sy && G0.cols === G1.cols && G0.rows === G1.rows) return;
   const mv = (p, sz) => p && p.m === m0.id ? { m: p.m, x: clamp(Math.round((G0.sx + (p.x + sz / 2) * G0.cell - G1.sx) / G1.cell - sz / 2), 0, Math.max(0, G1.cols - sz)), y: clamp(Math.round((G0.sy + (p.y + sz / 2) * G0.cell - G1.sy) / G1.cell - sz / 2), 0, Math.max(0, G1.rows - sz)) } : p;
-  for (const x of chars()) if (x.ch.play.pos && x.ch.play.pos.m === m0.id) savePlay(x.ch, { pos: mv(x.ch.play.pos, 1) });
+  for (const x of chars()) if (x.ch.play.pos && x.ch.play.pos.m === m0.id) savePlay(x.ch, { pos: mv(x.ch.play.pos, mapSz(x.ch.play.sz)) });
   if (isDMish()) { const cb = cbt(); let any = false; for (const c of cb.list) if (c.pos && c.pos.m === m0.id) { c.pos = mv(c.pos, monSize(c)); any = true; } if (any) saveCombat(cb); }
-  const mk = marksOf(m0); if (mk.some(m => m.pos && m.pos.m === m0.id)) patch.marks = mk.map(m => Object.assign({}, m, { pos: mv(m.pos, 1) }));
+  const mk = marksOf(m0); if (mk.some(m => m.pos && m.pos.m === m0.id)) patch.marks = mk.map(m => Object.assign({}, m, { pos: mv(m.pos, mapSz(m.sz)) }));
   if (m0.reveal) {
     const b0 = mapBits(m0, G0), b1 = new Uint8Array(Math.ceil(G1.cols * G1.rows / 8));
     for (let y = 0; y < G1.rows; y++) for (let x = 0; x < G1.cols; x++) {
@@ -7729,6 +7795,7 @@ function mapBootLocal() {
   if (MAP.localBooted || S.mode === 'live' || S.mode === 'starting') return;
   MAP.localBooted = true;
   MAP.meta = LS.get('map', null);
+  MAP.icons = mapIconsClean(LS.get('mapicons', {}));
   if (MAP.meta) mapLoadImage(MAP.meta);
 }
 function mapSubscribe(db, onChange) {
@@ -7743,6 +7810,54 @@ function mapSubscribe(db, onChange) {
     if (d) { S.known['campaign/map'] = true; mapLoadImage(d); marksMigrate(); }
     onChange('map');
   }, () => { });
+}
+/* The DM's own icons live in their own doc, campaign/mapicons = { icons: { id: { n, d } } }, so token moves never resend pictures and the library outlives a map change.
+   A deleted icon is written as null (the same way chars and play entries are deleted), and read back through mapIconsClean, which drops nulls and anything that is not a PNG/WebP/JPEG data URL. */
+function mapIconsClean(o) {
+  const out = {};
+  for (const [k, v] of Object.entries(o || {})) if (v && typeof v === 'object' && /^[\w-]{1,40}$/.test(k) && !mapBuiltin(k) && PIC_RE.test(v.d || '') && Object.keys(out).length < MAP_ICON_MAX) out[k] = { n: String(v.n || '').slice(0, 24), d: v.d };
+  return out;
+}
+function mapIconsSubscribe(db, onChange) {
+  if (MAP.iunsub) { try { MAP.iunsub(); } catch (e) { } }
+  MAP.iunsub = db.doc('campaign/mapicons').onSnapshot(snap => {
+    const q = WQ['campaign/mapicons'];
+    let d = snap.exists ? clone(snap.data()) : {};
+    if (q && (q.pending || q.inflight)) d = deepMerge(d, deepMerge(clone(q.inflight || {}), clone(q.pending || {})));
+    MAP.icons = mapIconsClean(d.icons);
+    onChange('map');
+  }, () => { });
+}
+function mapIconsSave(patch) {   // patch: { id: { n, d } } to add, { id: null } to delete
+  if (!mapCanEdit()) return;
+  const all = Object.assign({}, MAP.icons);
+  for (const [k, v] of Object.entries(patch)) { if (v) all[k] = v; else delete all[k]; }
+  MAP.icons = all;
+  if (S.mode === 'live') queueWrite('campaign/mapicons', { icons: patch }, 300); else LS.set('mapicons', all);
+  queueRender();
+}
+/* a picture becomes a token icon: at most 128 px, kept transparent (PNG, or WebP when that is smaller), at most 30 KB; smaller sizes are tried before giving up */
+async function mapIconUpload(file) {
+  if (!file || !mapCanEdit()) return;
+  if (!/^image\//.test(file.type || '')) { toastMsg('That isn’t a picture. Use a PNG, WebP or JPG.'); return; }
+  if (Object.keys(MAP.icons).length >= MAP_ICON_MAX) { toastMsg(`You can keep ${MAP_ICON_MAX} icons. Remove one first.`); return; }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That picture could not be opened.')); i.src = url; });
+    let d = '';
+    for (const dim of [128, 96, 64, 48]) {
+      const k = Math.min(1, dim / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      d = cv.toDataURL('image/png');
+      if (d.length > MAP_ICON_BYTES) { const w = cv.toDataURL('image/webp', 0.85); if (PIC_RE.test(w) && w.length < d.length) d = w; }
+      if (d.length <= MAP_ICON_BYTES) break;
+    }
+    if (d.length > MAP_ICON_BYTES || !PIC_RE.test(d)) { toastMsg('That picture is too detailed for an icon (30 KB at most). Try a simpler one.'); return; }
+    mapIconsSave({ [uid('u')]: { n: String(file.name || 'Icon').replace(/\.[a-z0-9]+$/i, '').slice(0, 24) || 'Icon', d } });
+    toastMsg('Icon added.');
+  } catch (e) { toastMsg((e && e.message) || 'The icon could not be added.'); }
+  finally { URL.revokeObjectURL(url); }
 }
 async function mapLoadImage(meta) {
   if (!meta || !meta.id || MAP.imgId === meta.id || MAP.loading === meta.id) return;
@@ -7907,10 +8022,11 @@ MODALS.pic = () => {
     e.preventDefault(); peDraw();
   });
 }
-async function mapPublish(data, w, h, grid, fname) {
+async function mapPublish(data, w, h, grid, fname, extra) {   // extra: meta fields to set (the blank map turns the grid lines on)
   const id = uid('map');
   const parts = Math.ceil(data.length / MAP_PART);
   const meta = { id, name: String(fname || 'Map').replace(/\.[a-z0-9]+$/i, '').slice(0, 60), w, h, across: grid ? Math.round(w / grid.cell) : mapGuessAcross(w), cell: grid ? +grid.cell.toFixed(3) : 0, ox: grid ? +grid.ox.toFixed(2) : 0, oy: grid ? +grid.oy.toFixed(2) : 0, lines: !grid, auto: 1, ft: 5, fog: false, reveal: '', rc: '', parts, at: Date.now() };
+  Object.assign(meta, extra || {});
   saveDM({ hmarks: [] });   // a new picture starts without the old map's hidden markers
   await MAPDB.put('img:' + id, data);
   if (S.mode === 'live') {
@@ -7926,7 +8042,7 @@ async function mapPublish(data, w, h, grid, fname) {
   MAP.meta = meta; MAP.img = data; MAP.imgId = id; MAP.view = null; MAP.sel = ''; MAP.tool = 'move';
   MAPDB.clearExcept('img:' + id);
   mapRepublish();
-  toastMsg(grid ? `Map ready. Found the picture's grid: ${Math.round(w / grid.cell)} squares across.` : `Map ready. No grid found in the picture, so check “Squares across” in Map settings.`);
+  toastMsg(extra ? `Blank map ready: ${Math.round(w / grid.cell)} × ${Math.round(h / grid.cell)} squares.` : grid ? `Map ready. Found the picture's grid: ${Math.round(w / grid.cell)} squares across.` : `Map ready. No grid found in the picture, so check “Squares across” in Map settings.`);
 }
 async function mapRemove() {
   if (!mapCanEdit()) return;
@@ -7954,7 +8070,7 @@ function mapTokens() {
     const ch = x.ch; const D = derive(ch);
     const hp = hpOf(ch, D);
     out.push({
-      key: 'pc|' + x.owner + '|' + ch.id, kind: 'pc', name: ch.name || 'Adventurer', who: playerName(x.owner), pos: at(ch.play.pos), sz: 1,
+      key: 'pc|' + x.owner + '|' + ch.id, kind: 'pc', name: ch.name || 'Adventurer', who: playerName(x.owner), pos: at(ch.play.pos), sz: mapSz(ch.play.sz), pic: PIC_RE.test(ch.pic || '') ? ch.pic : '',
       canMove: !S.readOnly && (canAll || (!mapLocked() && (x.owner === S.me.id || S.mode !== 'live'))), mine: x.mine,
       cur: !!(curEntry && curEntry.kind === 'pc' && curEntry.cid === ch.id), pct: D.maxHp ? clamp(hp / D.maxHp * 100, 0, 100) : 100,
       down: hp <= 0, conds: ch.play.cond || [], hpText: hp + ' / ' + D.maxHp, ac: D.ac,
@@ -7962,13 +8078,13 @@ function mapTokens() {
   }
   for (const m of marksOf(meta)) {
     if (m.hidden && !dm) continue;
-    out.push({ key: 'mk|' + m.id, kind: 'mark', name: m.name, pos: at(m.pos), sz: 1, canMove: canAll, hidden: !!m.hidden, color: m.color, pct: 100, conds: [] });
+    out.push({ key: 'mk|' + m.id, kind: 'mark', name: m.name, pos: at(m.pos), sz: mapSz(m.sz), ic: m.ic || '', canMove: canAll, hidden: !!m.hidden, color: MAP_HEX.test(m.color) ? m.color : '', pct: 100, conds: [] });
   }
   if (isDMish()) {
     for (const c of cbt().list) {
       if (c.kind !== 'mon') continue;
       if (MAP.asPlayer && (c.hidden || !mapPubPos(c))) { if (c.hidden || (c.pos && c.pos.m === meta.id)) continue; }
-      out.push({ key: c.id, kind: 'mon', name: MAP.asPlayer ? pubName(c) : c.name, pos: at(c.pos), sz: monSize(c), canMove: canAll, cur: c.id === curId, hidden: !!c.hidden,
+      out.push({ key: c.id, kind: 'mon', name: MAP.asPlayer ? pubName(c) : c.name, pos: at(c.pos), sz: monSize(c), szo: Math.round(+c.sz) || 0, ic: c.ic || '', canMove: canAll, cur: c.id === curId, hidden: !!c.hidden,
         pct: c.max ? clamp((+c.hp || 0) / c.max * 100, 0, 100) : 100, down: c.hp != null && c.hp <= 0, conds: c.cond || [],
         hpText: c.hp == null ? '' : c.hp + ' / ' + c.max, ac: c.ac, st: healthWord(c) });
     }
@@ -7976,7 +8092,7 @@ function mapTokens() {
     for (const c of I.list || []) {
       if (c.kind !== 'mon' || (!c.pos && !c.own)) continue;
       const mine = !!c.own && !!S.me && c.own === S.me.id;
-      out.push({ key: c.id, kind: 'mon', name: c.name, pos: at(c.pos), sz: +c.sz || 1, canMove: mine && !S.readOnly && !mapLocked(), mine, cur: c.id === curId,
+      out.push({ key: c.id, kind: 'mon', name: c.name, pos: at(c.pos), sz: mapSz(c.sz), ic: c.ic || '', canMove: mine && !S.readOnly && !mapLocked(), mine, cur: c.id === curId,
         pct: MAP_HEALTH[c.st] == null ? 100 : MAP_HEALTH[c.st], down: c.st === 'Down', conds: c.cond || [], st: c.st || '' });
     }
   }
@@ -7992,6 +8108,7 @@ function mapTok(key) { return mapTokens().find(t => t.key === key) || null; }
 function mapMove(t, x, y) {
   const meta = MAP.meta; if (!meta || !t || !t.canMove) return;
   const G = mapGeom(meta);
+  if (MAP.placing === t.key) MAP.placing = '';
   const pos = t.kind === 'off' ? null : { m: meta.id, x: clamp(Math.round(x), 0, Math.max(0, G.cols - t.sz)), y: clamp(Math.round(y), 0, Math.max(0, G.rows - t.sz)) };
   if (t.kind === 'pc' || t.kind === 'pcoff') {
     const [, owner, cid] = t.key.split('|'); const x2 = findChar(cid, owner); if (!x2) return;
@@ -8036,8 +8153,8 @@ function mapBusy() { return !!MAP.g; }
 function mapEnsureEl() {
   if (MAP.el) return MAP.el;
   const root = document.createElement('div'); root.className = 'mapview';
-  root.innerHTML = `<div class="mapstage"><img class="mapimg" alt="" draggable="false"><canvas class="mapgrid"></canvas><canvas class="mapfog"></canvas><div class="maptoks"></div><svg class="mapover" xmlns="http://www.w3.org/2000/svg"></svg></div><div class="maphud" hidden></div>`;
-  const el = { root, stage: root.querySelector('.mapstage'), img: root.querySelector('.mapimg'), grid: root.querySelector('.mapgrid'), fog: root.querySelector('.mapfog'), toks: root.querySelector('.maptoks'), over: root.querySelector('.mapover'), hud: root.querySelector('.maphud'), tokEls: new Map() };
+  root.innerHTML = `<div class="mapstage"><img class="mapimg" alt="" draggable="false"><canvas class="mapgrid"></canvas><svg class="mapdraw" xmlns="http://www.w3.org/2000/svg"></svg><canvas class="mapfog"></canvas><div class="maptoks"></div><svg class="mapover" xmlns="http://www.w3.org/2000/svg"></svg></div><div class="maphud" hidden></div>`;
+  const el = { root, stage: root.querySelector('.mapstage'), img: root.querySelector('.mapimg'), grid: root.querySelector('.mapgrid'), draw: root.querySelector('.mapdraw'), fog: root.querySelector('.mapfog'), toks: root.querySelector('.maptoks'), over: root.querySelector('.mapover'), hud: root.querySelector('.maphud'), tokEls: new Map() };
   MAP.el = el;
   root.addEventListener('pointerdown', mapDown);
   root.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)); mapZoomAt(e.clientX, e.clientY, f); }, { passive: false });
@@ -8095,7 +8212,7 @@ function mapAfterRender() {
   el.over.setAttribute('width', meta.w); el.over.setAttribute('height', meta.h); el.over.setAttribute('viewBox', `0 0 ${meta.w} ${meta.h}`);
   if (!MAP.view || MAP.view.id !== meta.id) mapFit(); else mapApplyView();
   if (!meta.auto && !meta.cell && mapCanEdit() && !MAP.detecting) { MAP.detecting = meta.id; setTimeout(() => mapDetectNow(true).finally(() => { MAP.detecting = ''; }), 50); }
-  mapDrawGrid(); mapDrawFog(); mapDrawTokens(); mapDrawOverlay(); mapDrawHint();
+  mapDrawGrid(); mapDrawDraw(); mapDrawFog(); mapDrawTokens(); mapDrawOverlay(); mapDrawHint();
   if (MAP.kbTok) { const d = el.tokEls.get(MAP.kbTok); if (d && document.activeElement !== d) d.focus({ preventScroll: true }); }
 }
 document.addEventListener('focusin', e => { if (!(e.target.classList && e.target.classList.contains('tok'))) MAP.kbTok = ''; });
@@ -8107,36 +8224,112 @@ function mapDrawHint() {
   const st = MAP.sel && mapTok(MAP.sel), pl = MAP.placing && mapTok(MAP.placing);
   let html = '';
   if (pl) html = `<span>Tap the map where <b>${esc(pl.name)}</b> goes</span><button class="btn sm" data-act="mapplace" data-v="${esc(pl.key)}">Cancel</button>`;
+  else if (MAP.tool === 'lineup' && !MAP.tv) html = `<span>Drag a box over <b>${MAP.lu}</b> printed square${MAP.lu === 1 ? '' : 's'}, across and down</span><button class="btn sm" data-act="maptool" data-v="move">Cancel</button>`;
   else if (st && st.canMove && st.pos && MAP.tool === 'move' && !MAP.tv) html = `<span>Tap a square to move <b>${esc(st.name)}</b></span><button class="btn sm" data-act="mapsel" data-v="">Done</button>`;
   h.hidden = !html; if (h.dataset.html !== html) { h.innerHTML = html; h.dataset.html = html; }
 }
 function mapDrawGrid() {
   const meta = MAP.meta, G = mapGeom(meta), cv = MAP.el.grid;
-  const key = [meta.id, meta.w, meta.h, meta.across, meta.ox, meta.oy, meta.lines, meta.alpha].join('|');
+  const col = MAP_HEX.test(meta.gc) ? meta.gc : '#000000', a = meta.alpha == null ? 0.35 : clamp(+meta.alpha, 0.05, 1), lw = meta.gw ? clamp(+meta.gw, 1, 8) : Math.max(1, G.cell / 45);
+  const key = [meta.id, meta.w, meta.h, G.cell, G.sx, G.sy, G.cols, G.rows, meta.lines, a, col, lw].join('|');   // the real square size, not the rounded "across"
   if (MAP.gridKey === key) return; MAP.gridKey = key;
   cv.width = meta.w; cv.height = meta.h;
   const cx = cv.getContext('2d'); cx.clearRect(0, 0, meta.w, meta.h);
   if (meta.lines === false) return;
-  const a = meta.alpha == null ? 0.35 : clamp(+meta.alpha, 0.05, 1);
-  cx.lineWidth = Math.max(1, G.cell / 45);
-  cx.strokeStyle = `rgba(0,0,0,${a})`;
+  cx.lineWidth = lw; cx.globalAlpha = a; cx.strokeStyle = col;
   cx.beginPath();
   for (let i = 0; i <= G.cols; i++) { const x = Math.round(G.sx + i * G.cell) + 0.5; cx.moveTo(x, 0); cx.lineTo(x, meta.h); }
   for (let j = 0; j <= G.rows; j++) { const y = Math.round(G.sy + j * G.cell) + 0.5; cx.moveTo(0, y); cx.lineTo(meta.w, y); }
   cx.stroke();
 }
 function mapDrawFog() {
-  const meta = MAP.meta, cv = MAP.el.fog;
+  const meta = MAP.meta, cv = MAP.el.fog, G = mapGeom(meta);
   const player = !mapIsDM();
-  const key = [meta.id, meta.w, meta.h, meta.across, meta.ox, meta.oy, meta.fog, meta.reveal, meta.rc, player].join('|');
+  const key = [meta.id, meta.w, meta.h, G.cell, G.sx, G.sy, G.cols, G.rows, meta.fog, meta.reveal, meta.rc, player].join('|');
   if (MAP.fogKey === key) return; MAP.fogKey = key;
   cv.width = meta.w; cv.height = meta.h;
   const cx = cv.getContext('2d'); cx.clearRect(0, 0, meta.w, meta.h);
   if (!meta.fog) return;
-  const G = mapGeom(meta), bits = mapBits(meta, G);
+  const bits = mapBits(meta, G);
   cx.fillStyle = player ? '#0e1311' : 'rgba(8,12,10,0.55)';
   cx.fillRect(0, 0, meta.w, meta.h);
   for (let y = 0; y < G.rows; y++) for (let x = 0; x < G.cols; x++) if (bitGet(bits, y * G.cols + x)) cx.clearRect(Math.floor(G.sx + x * G.cell), Math.floor(G.sy + y * G.cell), Math.ceil(G.cell) + 1, Math.ceil(G.cell) + 1);
+}
+
+/* ---------- drawing: meta.draw = [{ k: p pen | l line | b box | c circle | t text, c: #rrggbb, w: thickness, f: 1 filled, p: [picture pixels...], t: text }], in picture pixels so grid edits never move it ---------- */
+const mapDark = c => { const n = parseInt(c.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255) < 110; };   // white initials/icon on a dark marker
+const mapNum = v => (isFinite(+v) ? Math.round(+v) : 0);
+function mapShapeSvg(s) {
+  if (!s || typeof s !== 'object') return '';
+  const col = MAP_HEX.test(s.c) ? s.c : '#000000', w = clamp(mapNum(s.w) || 4, 1, 40), p = (Array.isArray(s.p) ? s.p : []).slice(0, 4000).map(mapNum);
+  const st = `stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`, fl = s.f ? `fill="${col}" fill-opacity=".35"` : 'fill="none"';
+  if (s.k === 'p') { if (p.length < 2) return ''; return p.length < 4 ? `<circle cx="${p[0]}" cy="${p[1]}" r="${w / 2}" fill="${col}"/>` : `<polyline points="${p.map((v, i) => v + (i % 2 ? ' ' : ',')).join('').trim()}" fill="none" ${st}/>`; }
+  if (p.length < 2) return '';
+  if (s.k === 'l' && p.length >= 4) return `<line x1="${p[0]}" y1="${p[1]}" x2="${p[2]}" y2="${p[3]}" ${st}/>`;
+  if (s.k === 'b' && p.length >= 4) return `<rect x="${Math.min(p[0], p[2])}" y="${Math.min(p[1], p[3])}" width="${Math.abs(p[2] - p[0])}" height="${Math.abs(p[3] - p[1])}" ${fl} ${st}/>`;
+  if (s.k === 'c' && p.length >= 3) return `<circle cx="${p[0]}" cy="${p[1]}" r="${Math.max(0, p[2])}" ${fl} ${st}/>`;
+  if (s.k === 't') return `<text x="${p[0]}" y="${p[1]}" font-size="${w * 8}" font-weight="700" font-family="sans-serif" fill="${col}" stroke="rgba(0,0,0,.6)" stroke-width="3" paint-order="stroke">${esc(String(s.t || '').slice(0, 60))}</text>`;
+  return '';
+}
+/* the drawing layer sits above the grid and below the fog, so players never see drawings under fog */
+function mapDrawDraw() {
+  const meta = MAP.meta, sv = MAP.el.draw, list = Array.isArray(meta.draw) ? meta.draw.slice(0, MAP_DRAW_MAX) : [];
+  const key = meta.id + '|' + meta.w + 'x' + meta.h + '|' + JSON.stringify(list);
+  if (MAP.drawKey === key) return; MAP.drawKey = key;
+  sv.setAttribute('width', meta.w); sv.setAttribute('height', meta.h); sv.setAttribute('viewBox', `0 0 ${meta.w} ${meta.h}`);
+  sv.innerHTML = list.map(mapShapeSvg).join('');
+}
+/* the shape a drag makes so far (null while it is too small); line, box and circle snap to grid intersections when MAP.dsnap */
+function mapDrawShape(g) {
+  const G = mapGeom(), R = Math.round;
+  const snp = p => MAP.dsnap ? { x: G.sx + R((p.x - G.sx) / G.cell) * G.cell, y: G.sy + R((p.y - G.sy) / G.cell) * G.cell } : p;
+  const a = snp(g.a), b = snp(g.b), o = { c: MAP.dcol, w: MAP.dw }, dx = b.x - a.x, dy = b.y - a.y;
+  if (g.sh === 'pen') return Object.assign({ k: 'p', p: g.pts.slice() }, o);
+  if (g.sh === 'line') return Math.hypot(dx, dy) < 2 ? null : Object.assign({ k: 'l', p: [R(a.x), R(a.y), R(b.x), R(b.y)] }, o);
+  if (g.sh === 'box') return Math.abs(dx) < 2 || Math.abs(dy) < 2 ? null : Object.assign({ k: 'b', f: MAP.dfill ? 1 : 0, p: [R(Math.min(a.x, b.x)), R(Math.min(a.y, b.y)), R(Math.max(a.x, b.x)), R(Math.max(a.y, b.y))] }, o);
+  let r = Math.hypot(dx, dy); if (MAP.dsnap) r = Math.max(G.cell / 2, R(r / (G.cell / 2)) * (G.cell / 2));
+  return r < 2 ? null : Object.assign({ k: 'c', f: MAP.dfill ? 1 : 0, p: [R(a.x), R(a.y), R(r)] }, o);
+}
+function mapDrawAdd(s) {
+  const next = (MAP.meta.draw || []).concat([s]);
+  if (next.length > MAP_DRAW_MAX || JSON.stringify(next).length > MAP_DRAW_BYTES) { toastMsg(`The drawing is full (${MAP_DRAW_MAX} shapes, about ${MAP_DRAW_BYTES / 1000} KB). Undo or erase some first.`); return false; }
+  mapSaveMeta({ draw: next }, true); return true;
+}
+/* is picture point p on shape s (within tol pixels)? */
+function mapHit(s, p, tol) {
+  const q = (s.p || []).map(Number), w = (+s.w || 4) / 2 + tol;
+  const seg = (x1, y1, x2, y2) => { const dx = x2 - x1, dy = y2 - y1, l = dx * dx + dy * dy, t = l ? clamp(((p.x - x1) * dx + (p.y - y1) * dy) / l, 0, 1) : 0; return Math.hypot(p.x - x1 - t * dx, p.y - y1 - t * dy) <= w; };
+  if (s.k === 'p') { if (q.length < 4) return seg(q[0], q[1], q[0], q[1]); for (let i = 0; i + 3 < q.length; i += 2) if (seg(q[i], q[i + 1], q[i + 2], q[i + 3])) return true; return false; }
+  if (s.k === 'l') return seg(q[0], q[1], q[2], q[3]);
+  if (s.k === 'b') return s.f ? p.x >= q[0] - w && p.x <= q[2] + w && p.y >= q[1] - w && p.y <= q[3] + w : seg(q[0], q[1], q[2], q[1]) || seg(q[2], q[1], q[2], q[3]) || seg(q[2], q[3], q[0], q[3]) || seg(q[0], q[3], q[0], q[1]);
+  if (s.k === 'c') { const d = Math.hypot(p.x - q[0], p.y - q[1]); return s.f ? d <= q[2] + w : Math.abs(d - q[2]) <= w; }
+  if (s.k === 't') { const fs = (+s.w || 4) * 8; return p.x >= q[0] - tol && p.x <= q[0] + String(s.t || '').length * fs * 0.62 + tol && p.y >= q[1] - fs - tol && p.y <= q[1] + tol; }
+  return false;
+}
+function mapDrawErase(p) {
+  const list = MAP.meta.draw || [], tol = Math.max(8, 12 / (MAP.view ? MAP.view.s : 1));
+  for (let i = list.length - 1; i >= 0; i--) if (mapHit(list[i], p, tol)) { mapSaveMeta({ draw: list.filter((_, j) => j !== i) }, true); return true; }
+  return false;
+}
+function mapDrawDone(g) {
+  if (g.sh === 'erase') { mapDrawErase(g.a); return; }
+  if (g.sh === 'text') {
+    if (g.moved) return;
+    const t = ((document.getElementById('f-map-dtx') || {}).value || '').trim().slice(0, 60);
+    if (!t) { toastMsg('Type the text first, then tap the map.'); return; }
+    mapDrawAdd({ k: 't', c: MAP.dcol, w: MAP.dw, p: [Math.round(g.a.x), Math.round(g.a.y)], t }); return;
+  }
+  if (!g.moved && g.sh !== 'pen') return;
+  const s = mapDrawShape(g); if (s) mapDrawAdd(s);
+}
+/* "Line up by hand": the box covers MAP.lu printed squares across and down; the square size and offset come from it */
+function mapLineUp(g) {
+  const n = clamp(Math.round(MAP.lu) || 3, 1, 30), w = Math.abs(g.b.x - g.a.x), h = Math.abs(g.b.y - g.a.y), cell = +((w + h) / 2 / n).toFixed(3);
+  if (w < 6 || h < 6 || cell < 6) { toastMsg('Drag a box over the printed squares first.'); return; }
+  MAP.tool = 'move';
+  const across = Math.round(MAP.meta.w / cell);
+  mapSaveMeta({ cell, across, ox: +Math.min(g.a.x, g.b.x).toFixed(2), oy: +Math.min(g.a.y, g.b.y).toFixed(2), lines: true, auto: 1 });
+  toastMsg(`Grid set from your box: ${across} squares across.`);
 }
 function mapDrawTokens() {
   const meta = MAP.meta, G = mapGeom(meta), el = MAP.el;
@@ -8145,15 +8338,18 @@ function mapDrawTokens() {
   for (const t of list) {
     seen.add(t.key);
     let d = el.tokEls.get(t.key);
-    if (!d) { d = document.createElement('div'); d.className = 'tok'; d.innerHTML = '<span class="tl"></span><i class="thp"><b></b></i><span class="tc"></span><span class="tn"></span>'; d.tabIndex = 0; d.setAttribute('role', 'button'); el.toks.appendChild(d); el.tokEls.set(t.key, d); }
+    if (!d) { d = document.createElement('div'); d.className = 'tok'; d.innerHTML = '<span class="ti"></span><span class="tl"></span><i class="thp"><b></b></i><span class="tc"></span><span class="tn"></span>'; d.tabIndex = 0; d.setAttribute('role', 'button'); el.toks.appendChild(d); el.tokEls.set(t.key, d); }
     d.dataset.key = t.key;
     d.className = 'tok ' + t.kind + (t.cur ? ' cur' : '') + (t.hidden ? ' hid' : '') + (t.down ? ' down' : '') + (MAP.sel === t.key ? ' sel' : '') + (t.canMove ? ' movable' : '') + (t.mine ? ' mine' : '');
     const size = t.sz * G.cell, pad = G.cell * 0.06;
     if (!(MAP.g && MAP.g.key === t.key)) { d.style.left = (G.sx + t.pos.x * G.cell + pad) + 'px'; d.style.top = (G.sy + t.pos.y * G.cell + pad) + 'px'; }
     d.style.width = d.style.height = (size - pad * 2) + 'px';
-    d.style.fontSize = (G.cell * 0.36) + 'px'; d.style.background = t.color || '';
+    d.style.fontSize = (G.cell * 0.36) + 'px'; d.style.background = t.color || ''; d.style.color = t.color && mapDark(t.color) ? '#ffffff' : '';
     d.style.borderWidth = Math.max(1.5, G.cell * 0.07) + 'px';
     d.querySelector('.tl').textContent = mapLabel(t.name);
+    const fh = t.pic ? `<img src="${t.pic}" alt="" draggable="false">` : t.ic ? mapIconHtml(t.ic) : '';   // portrait (PIC_RE-checked in mapTokens), else the marker/monster icon, else initials
+    if (d._fh !== fh) { d._fh = fh; d.querySelector('.ti').innerHTML = fh; }
+    d.classList.toggle('ico', !!fh); d.classList.toggle('pic', !!t.pic);
     d.querySelector('.thp b').style.width = t.pct + '%';
     d.querySelector('.thp b').className = t.pct <= 25 ? 'low' : t.pct <= 50 ? 'mid' : '';
     d.querySelector('.tc').textContent = t.conds.length ? String(t.conds.length) : '';
@@ -8169,7 +8365,7 @@ function mapDrawOverlay() {
   const el = MAP.el; if (!el || !MAP.meta) return;
   const G = mapGeom(), g = MAP.g, now = Date.now();
   let s = '';
-  if (g && g.kind === 'ruler' && g.b && MAP.shape !== 'ruler') { const a = mapCellOf(g.a), b = mapCellOf(g.b); s += mapTmplSvg({ s: MAP.shape, ft: MAP.tft, ax: a.x, ay: a.y, bx: b.x, by: b.y }, G); }
+  if (g && g.kind === 'ruler' && g.b && MAP.shape !== 'ruler') s += mapTmplSvg(mapTmplOf(g, G), G);
   else if (g && g.kind === 'ruler' && g.b) {
     const a = mapCellOf(g.a), b = mapCellOf(g.b);
     const c = p => ({ x: G.sx + (p.x + 0.5) * G.cell, y: G.sy + (p.y + 0.5) * G.cell });
@@ -8185,27 +8381,60 @@ function mapDrawOverlay() {
     const c0 = { x: G.sx + (g.c0.x + g.sz / 2) * G.cell, y: G.sy + (g.c0.y + g.sz / 2) * G.cell }, c1 = { x: G.sx + (g.cell.x + g.sz / 2) * G.cell, y: G.sy + (g.cell.y + g.sz / 2) * G.cell };
     s += `<line x1="${c0.x}" y1="${c0.y}" x2="${c1.x}" y2="${c1.y}" class="ruler path" style="stroke-width:${G.cell * 0.06}px"/>`;
   }
+  if (g && g.kind === 'draw' && g.sh !== 'erase' && g.sh !== 'text') s += mapShapeSvg(mapDrawShape(g));
+  if (g && g.kind === 'lu') {
+    const x0 = Math.min(g.a.x, g.b.x), y0 = Math.min(g.a.y, g.b.y), w = Math.abs(g.b.x - g.a.x), h = Math.abs(g.b.y - g.a.y), n = clamp(Math.round(MAP.lu) || 3, 1, 30), lw = 2 / (MAP.view ? MAP.view.s : 1);
+    s += `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" class="fogsel reveal" style="stroke-width:${lw * 1.5}px"/>`;
+    for (let i = 1; i < n; i++) s += `<path class="lug" d="M${x0 + w * i / n} ${y0}v${h}M${x0} ${y0 + h * i / n}h${w}" style="stroke-width:${lw}px"/>`;
+  }
   if (MAP.tmpl && MAP.tmpl.m === MAP.meta.id) s += mapTmplSvg(MAP.tmpl, G);   // the template everybody sees, until Escape
   MAP.pings = MAP.pings.filter(p => p.until > now && p.m === MAP.meta.id);
   for (const p of MAP.pings) s += `<g class="ping"><circle cx="${p.x}" cy="${p.y}" r="${G.cell * 0.9}" style="stroke-width:${G.cell * 0.1}px"/><circle cx="${p.x}" cy="${p.y}" r="${G.cell * 0.18}" class="pc"/><text x="${p.x}" y="${p.y - G.cell * 1.05}" style="font-size:${G.cell * 0.4}px">${esc(p.who || '')}</text></g>`;
   el.over.innerHTML = s;
 }
-/* an area template in feet: circle (radius), cone (as wide as it is long), line (5 ft wide); t = { s, ft, ax, ay, bx, by } in grid squares */
+/* an area template in feet: circle (radius), cone (as wide as it is long), cube (side = ft, starts at the origin and runs the way you drag), line (5 ft wide); t = { s, ft, ax, ay, bx, by }.
+   ax/ay are in squares where a square's centre is at +0.5, so a grid intersection is a fractional ax/ay (the renderer adds the 0.5); b only gives the direction. */
+const MAP_SHAPES = ['circle', 'cone', 'line', 'cube'];
+/* origin = the grid intersection nearest the first point (5e templates start on intersections) */
+function mapTmplOf(g, G) {
+  const f = (p, k) => (p[k] - (k === 'x' ? G.sx : G.sy)) / G.cell;
+  return { s: MAP.shape, ft: MAP.tft, ax: Math.round(f(g.a, 'x')) - 0.5, ay: Math.round(f(g.a, 'y')) - 0.5, bx: +(f(g.b, 'x') - 0.5).toFixed(2), by: +(f(g.b, 'y') - 0.5).toFixed(2) };
+}
+/* the squares a template covers: those whose centre lies inside it. Pure. fts = feet per square. Edges are half-open, so an axis-aligned 15 ft cube on an intersection is 3 x 3. */
+function mapTmplSquares(t, fts) {
+  const L = t.ft / (fts || 5), ax = t.ax + 0.5, ay = t.ay + 0.5, dx = t.bx - t.ax, dy = t.by - t.ay, n = Math.hypot(dx, dy), ux = n ? dx / n : 1, uy = n ? dy / n : 0;
+  const e = 1e-6, r = Math.ceil(L) + 1, out = [];
+  for (let y = Math.floor(ay) - r; y <= Math.floor(ay) + r; y++) for (let x = Math.floor(ax) - r; x <= Math.floor(ax) + r; x++) {
+    const px = x + 0.5 - ax, py = y + 0.5 - ay, d = px * ux + py * uy, w = -px * uy + py * ux;
+    const hit = t.s === 'circle' ? px * px + py * py <= L * L + e
+      : t.s === 'cone' ? d >= -e && d <= L + e && Math.abs(w) <= d / 2 + e
+        : d >= -e && d < L - e && (t.s === 'cube' ? w >= -L / 2 - e && w < L / 2 - e : w >= -0.5 - e && w < 0.5 - e);
+    if (hit) out.push({ x, y });
+  }
+  return out;
+}
 function mapTmplSvg(t, G) {
   const ppf = G.cell / (G.ft || 5), L = t.ft * ppf, A = { x: G.sx + (t.ax + 0.5) * G.cell, y: G.sy + (t.ay + 0.5) * G.cell };
   const th = t.bx === t.ax && t.by === t.ay ? 0 : Math.atan2(t.by - t.ay, t.bx - t.ax), u = [Math.cos(th), Math.sin(th)], n = [-u[1], u[0]];
   const P = (d, w) => (A.x + u[0] * d + n[0] * w).toFixed(1) + ',' + (A.y + u[1] * d + n[1] * w).toFixed(1), sw = `style="stroke-width:${G.cell * 0.06}px"`;
-  if (t.s === 'circle') return `<circle cx="${A.x}" cy="${A.y}" r="${L}" class="tmpl" ${sw}/>`;
-  const w = t.s === 'cone' ? L / 2 : 2.5 * ppf, pts = t.s === 'cone' ? [P(0, 0), P(L, w), P(L, -w)] : [P(0, -w), P(L, -w), P(L, w), P(0, w)];
-  return `<polygon points="${pts.join(' ')}" class="tmpl" ${sw}/>`;
+  const sq = mapTmplSquares(t, G.ft), fill = sq.length <= 1500 ? sq.map(q => `<rect x="${(G.sx + q.x * G.cell).toFixed(1)}" y="${(G.sy + q.y * G.cell).toFixed(1)}" width="${G.cell}" height="${G.cell}" class="tsq"/>`).join('') : '';
+  if (t.s === 'circle') return `<circle cx="${A.x}" cy="${A.y}" r="${L}" class="tmpl" ${sw}/>` + fill;
+  const w = t.s === 'line' ? 2.5 * ppf : L / 2, pts = t.s === 'cone' ? [P(0, 0), P(L, w), P(L, -w)] : [P(0, -w), P(L, -w), P(L, w), P(0, w)];
+  return `<polygon points="${pts.join(' ')}" class="tmpl" ${sw}/>` + fill;
 }
-function mapTmpl(m) { if (MAP.meta && m.m === MAP.meta.id) { MAP.tmpl = m.clr ? null : Object.assign({ m: m.m }, m.tmpl); mapDrawOverlay(); if (UI.view === 'map') queueRender(); } }
+function mapTmpl(m) {
+  if (!MAP.meta || m.m !== MAP.meta.id) return;
+  const k = m.tmpl || {}, n = v => (isFinite(+v) ? clamp(+v, -2000, 2000) : 0);   // a template comes from another window: keep only numbers and a known shape
+  MAP.tmpl = m.clr || !MAP_SHAPES.includes(k.s) ? null : { m: m.m, s: k.s, ft: clamp(Math.round(n(k.ft)), 5, 500), ax: n(k.ax), ay: n(k.ay), bx: n(k.bx), by: n(k.by) };
+  mapDrawOverlay(); if (UI.view === 'map') queueRender();
+}
 function mapHud(text, cx, cy) {
   const h = MAP.el.hud; if (!text) { h.hidden = true; return; }
   const r = MAP.el.root.getBoundingClientRect();
   h.hidden = false; h.textContent = text; h.style.left = (cx - r.left + 14) + 'px'; h.style.top = (cy - r.top - 30) + 'px';
 }
-const mapFeet = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) * (mapGeom().ft || 5);
+/* feet between two squares. Every diagonal is 5 ft (5e), or with meta.diag = '5-10-5' (the DMG variant) every second diagonal costs 10 */
+function mapFeet(a, b) { const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y), G = mapGeom(); return (Math.max(dx, dy) + (G.diag ? Math.floor(Math.min(dx, dy) / 2) : 0)) * (G.ft || 5); }
 
 /* ---------- pointer gestures: pan, pinch, drag a token, measure, fog, place ---------- */
 const MAP_PTRS = new Map();
@@ -8218,7 +8447,7 @@ function mapDown(e) {
     if (MAP.g && MAP.g.kind === 'tok' && MAP.g.el) { MAP.g.el.classList.remove('drag'); }
     const [p1, p2] = Array.from(MAP_PTRS.values());
     MAP.g = { kind: 'pinch', d0: Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, s0: MAP.view.s, m0: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, tx0: MAP.view.tx, ty0: MAP.view.ty };
-    mapDrawTokens(); return;
+    mapDrawTokens(); mapDrawOverlay(); return;   // a second finger abandons an unfinished stroke or box
   }
   if (MAP_PTRS.size > 2) return;
   const p = mapToImg(e.clientX, e.clientY);
@@ -8233,6 +8462,8 @@ function mapDown(e) {
     }
     MAP.g = { kind: 'click', key: tokEl.dataset.key, sx: e.clientX, sy: e.clientY }; return;
   }
+  if (MAP.tool === 'draw' && mapIsDM() && mapCanEdit()) { MAP.g = { kind: 'draw', sh: MAP.dsh, a: p, b: p, pts: [Math.round(p.x), Math.round(p.y)], sx: e.clientX, sy: e.clientY, moved: false }; mapDrawOverlay(); return; }
+  if (MAP.tool === 'lineup' && mapCanEdit()) { MAP.g = { kind: 'lu', a: p, b: p }; mapDrawOverlay(); return; }
   if (MAP.tool === 'measure') { MAP.g = { kind: 'ruler', a: p, b: p }; mapDrawOverlay(); return; }
   if ((MAP.tool === 'reveal' || MAP.tool === 'hide') && mapIsDM() && mapCanEdit()) { MAP.g = { kind: 'fog', a: p, b: p }; mapDrawOverlay(); return; }
   MAP.g = { kind: 'pan', sx: e.clientX, sy: e.clientY, tx0: MAP.view.tx, ty0: MAP.view.ty, moved: false };
@@ -8267,6 +8498,12 @@ function mapMoveEv(e) {
     mapHud(mapFeet(g.c0, g.cell) + ' ft', e.clientX, e.clientY);
     mapDrawOverlay(); return;
   }
+  if (g.kind === 'draw') {
+    const p = mapToImg(e.clientX, e.clientY); g.b = p; if (dist > 4) g.moved = true;
+    if (g.sh === 'pen' && g.pts.length < 4000 && Math.hypot(p.x - g.pts[g.pts.length - 2], p.y - g.pts[g.pts.length - 1]) >= Math.max(2, 3 / MAP.view.s)) g.pts.push(Math.round(p.x), Math.round(p.y));   // thinned out: a point only every few pixels
+    mapDrawOverlay(); return;
+  }
+  if (g.kind === 'lu') { g.b = mapToImg(e.clientX, e.clientY); mapDrawOverlay(); return; }
   if (g.kind === 'ruler') { g.b = mapToImg(e.clientX, e.clientY); mapHud(MAP.shape !== 'ruler' ? MAP.tft + ' ft ' + MAP.shape : mapFeet(mapCellOf(g.a), mapCellOf(g.b)) + ' ft', e.clientX, e.clientY); mapDrawOverlay(); return; }
   if (g.kind === 'fog') { g.b = mapToImg(e.clientX, e.clientY); mapDrawOverlay(); }
 }
@@ -8300,7 +8537,7 @@ function mapUp(e) {
     MAP.placing = ''; MAP.later = true;
     if (next && t && t.kind === 'mon' && MAP.chain) { MAP.placing = next.key; toastMsg('Now tap where ' + next.name + ' goes.'); }
   } else if (g.kind === 'ruler' && MAP.shape !== 'ruler') {
-    if (!cancel && g.b) { const a = mapCellOf(g.a), b = mapCellOf(g.b); sendMsg({ kind: 'ping', m: MAP.meta.id, tmpl: { s: MAP.shape, ft: MAP.tft, ax: a.x, ay: a.y, bx: b.x, by: b.y }, priv: false }); }
+    if (!cancel && g.b) sendMsg({ kind: 'ping', m: MAP.meta.id, tmpl: mapTmplOf(g, mapGeom()), priv: false });
     MAP.later = true;
   } else if (g.kind === 'ruler') { setTimeout(() => { if (!MAP.g) mapDrawOverlay(); }, 1400); MAP.later = true; }
   else if (g.kind === 'fog' && !cancel) {
@@ -8310,6 +8547,8 @@ function mapUp(e) {
     mapSaveMeta({ reveal: mapBitsEncode(bits), rc: G.cols + 'x' + G.rows }, true);
     mapDrawOverlay();
   }
+  if (g.kind === 'draw' && !cancel) mapDrawDone(g); else if (g.kind === 'lu' && !cancel) mapLineUp(g);
+  if (g.kind === 'draw' || g.kind === 'lu') mapDrawOverlay();
   mapLater();
 }
 function mapLater() { if (MAP.later) { MAP.later = false; queueRender(); } }
@@ -8335,10 +8574,14 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- the view ---------- */
+/* the icon choices for a token: initials, the built-in icons, then the DM's own; t is 'new' (the marker being added) or 'sel' (the selected token) */
+const mapPicker = (cur, t) => `<div class="icopick" role="group" aria-label="Icon">${[''].concat(Object.keys(MAP_ICONS), Object.keys(MAP.icons)).map(id => `<button type="button" class="btn sm ico" data-act="mapicon" data-t="${t}" data-v="${esc(id)}" title="${esc(id ? mapIconName(id) : 'Initials')}" aria-label="${esc(id ? mapIconName(id) : 'No icon, show initials')}"${pressed((cur || '') === id)}>${id ? mapIconHtml(id) : 'Aa'}</button>`).join('')}</div>`;
+const mapSizeSel = (n, blank) => `<label class="field"><span class="lbl">Size</span><select data-act="mapsz" aria-label="Size in squares">${blank ? opt('0', 'From the stat block', !n) : ''}${[1, 2, 3, 4].map(i => opt(i, i === 1 ? '1 square' : i + ' squares', n === i)).join('')}</select></label>`;
+const mapBlankForm = () => `<div class="row mapblank"><label class="field"><span class="lbl">Squares wide</span><input type="number" id="f-bl-w" min="5" max="100" value="30" style="width:76px"></label><label class="field"><span class="lbl">Squares high</span><input type="number" id="f-bl-h" min="5" max="100" value="20" style="width:76px"></label><label class="field"><span class="lbl">Surface</span><select id="f-bl-s">${Object.keys(MAP_SURF).map(k => opt(k, cap(k))).join('')}</select></label><button class="btn sm" data-act="mapblank">Make a blank map</button></div>`;
 function viewMap() {
   mapBootLocal();
-  const meta = MAP.meta, edit = mapCanEdit(), dm = mapIsDM(), tv = MAP.tv;
-  const mount = `<div id="mapmount" class="mapmount${tv ? ' tv' : ''}">${!meta ? `<div class="mapempty">${edit ? `<div class="stack" style="align-items:center;text-align:center;max-width:420px">${svgIcon('map', 40)}<h3>Put up a battle map</h3><p class="small muted">Drop a picture of your map here, or choose one. Players see it on their own screens, and each of them moves their own token.</p><label class="btn pri">Choose a map picture<input class="hidden-input" type="file" id="f-mapfile" accept="image/*"></label>${MAP.busy ? `<b class="small">${esc(MAP.busy)}</b>` : ''}</div>` : `<div class="stack" style="align-items:center;text-align:center;max-width:360px">${svgIcon('map', 40)}<h3>No map yet</h3><p class="small muted">Your DM hasn't put up a battle map. It appears here as soon as they do.</p></div>`}</div>` : !MAP.img ? `<div class="mapempty"><div class="stack" style="align-items:center"><div class="bar-prog" style="width:200px"><i style="width:55%"></i></div><span class="small muted">${esc(MAP.err && !MAP.loading ? MAP.err : 'Loading the map…')}</span></div></div>` : ''}</div>`;
+  const meta = MAP.meta, edit = mapCanEdit(), dm = mapIsDM(), tv = MAP.tv, ded = dm && edit;   // ded: the DM at work (not "see it as players do")
+  const mount = `<div id="mapmount" class="mapmount${tv ? ' tv' : ''}">${!meta ? `<div class="mapempty">${edit ? `<div class="stack" style="align-items:center;text-align:center;max-width:420px">${svgIcon('map', 40)}<h3>Put up a battle map</h3><p class="small muted">Drop a picture of your map here, or choose one. Players see it on their own screens, and each of them moves their own token.</p><label class="btn pri">Choose a map picture<input class="hidden-input" type="file" id="f-mapfile" accept="image/*"></label><span class="small muted">or start with an empty grid</span>${mapBlankForm()}${MAP.busy ? `<b class="small">${esc(MAP.busy)}</b>` : ''}</div>` : `<div class="stack" style="align-items:center;text-align:center;max-width:360px">${svgIcon('map', 40)}<h3>No map yet</h3><p class="small muted">Your DM hasn't put up a battle map. It appears here as soon as they do.</p></div>`}</div>` : !MAP.img ? `<div class="mapempty"><div class="stack" style="align-items:center"><div class="bar-prog" style="width:200px"><i style="width:55%"></i></div><span class="small muted">${esc(MAP.err && !MAP.loading ? MAP.err : 'Loading the map…')}</span></div></div>` : ''}</div>`;
   if (tv) return mount;
   const I = S.init || { list: [] };
   const turnList = isDMish() ? cbt().list : (I.list || []);
@@ -8348,53 +8591,83 @@ function viewMap() {
   const toks = meta ? mapTokens() : [];
   const sel = toks.find(t => t.key === MAP.sel);
   const off = toks.filter(t => !t.pos && t.canMove);
-  const tools = [['move', 'Move', 'Drag tokens and the map']].concat([['measure', 'Measure', 'Drag to measure in feet']]).concat(dm && edit && meta && meta.fog ? [['reveal', 'Reveal', 'Drag a box to show squares to players'], ['hide', 'Hide', 'Drag a box to cover squares again']] : []);
+  const tools = [['move', 'Move', 'Drag tokens and the map']].concat([['measure', 'Measure', 'Drag to measure in feet']]).concat(ded && meta && meta.fog ? [['reveal', 'Reveal', 'Drag a box to show squares to players'], ['hide', 'Hide', 'Drag a box to cover squares again']] : []).concat(ded ? [['draw', 'Draw', 'Draw on the map for everyone to see']] : []);
+  const dsub = MAP.tool === 'draw' && ded && meta ? `<select id="f-map-dsh" data-act="mapdraw" data-k="dsh" aria-label="Draw with">${[['pen', 'Pen'], ['line', 'Line'], ['box', 'Box'], ['circle', 'Circle'], ['text', 'Text'], ['erase', 'Erase']].map(([k, l]) => opt(k, l, MAP.dsh === k)).join('')}</select>${MAP.dsh !== 'erase' ? `<input type="color" id="f-map-dcol" data-act="mapdraw" data-k="dcol" value="${esc(MAP.dcol)}" aria-label="Drawing colour"><select id="f-map-dw" data-act="mapdraw" data-k="dw" aria-label="Thickness">${[['Thin', 3], ['Medium', 6], ['Thick', 12]].map(([l, v]) => opt(v, l, MAP.dw === v)).join('')}</select>` : ''}${/^(box|circle)$/.test(MAP.dsh) ? `<label class="chk small"><input type="checkbox" data-act="mapdraw" data-k="dfill"${MAP.dfill ? ' checked' : ''}> Filled</label>` : ''}${/^(line|box|circle)$/.test(MAP.dsh) ? `<label class="chk small"><input type="checkbox" data-act="mapdraw" data-k="dsnap"${MAP.dsnap ? ' checked' : ''}> Snap to grid</label>` : ''}${MAP.dsh === 'text' ? '<input type="text" id="f-map-dtx" maxlength="60" placeholder="Type, then tap the map" aria-label="Label text" style="width:160px">' : ''}<button class="btn sm" data-act="mapdundo"${dis(!(meta.draw || []).length)}>Undo</button><button class="btn sm danger" data-act="mapdclear"${dis(!(meta.draw || []).length)}>Clear all</button>` : '';
   const bar = meta ? `<div class="mapbar row">
       <div class="seg" role="group" aria-label="Tool">${tools.map(([k, l, t]) => `<button data-act="maptool" data-v="${k}" title="${esc(t)}"${pressed(MAP.tool === k)}>${l}</button>`).join('')}</div>
-      ${MAP.tool === 'measure' ? `<select id="f-map-shape" data-act="mapshape" aria-label="Measure with">${[['ruler', 'Ruler'], ['circle', 'Circle'], ['cone', 'Cone'], ['line', 'Line']].map(([k, l]) => opt(k, l, MAP.shape === k)).join('')}</select>${MAP.shape !== 'ruler' ? `<input type="number" id="f-map-tft" data-act="maptft" min="5" max="500" step="5" value="${MAP.tft}" style="width:84px" aria-label="Size in feet"><span class="small muted">ft</span>` : ''}` : ''}${MAP.tmpl ? '<button class="btn sm" data-act="maptclr" title="Escape does the same">Clear template</button>' : ''}
+      ${MAP.tool === 'measure' ? `<select id="f-map-shape" data-act="mapshape" aria-label="Measure with">${[['ruler', 'Ruler'], ['circle', 'Circle'], ['cone', 'Cone'], ['line', 'Line'], ['cube', 'Cube']].map(([k, l]) => opt(k, l, MAP.shape === k)).join('')}</select>${MAP.shape !== 'ruler' ? `<input type="number" id="f-map-tft" data-act="maptft" min="5" max="500" step="5" value="${MAP.tft}" style="width:84px" aria-label="Size in feet"><span class="small muted">ft</span>` : ''}` : ''}${MAP.tmpl ? '<button class="btn sm" data-act="maptclr" title="Escape does the same">Clear template</button>' : ''}${dsub}
       <div class="seg" role="group" aria-label="Zoom"><button data-act="mapzoom" data-v="out" aria-label="Zoom out">−</button><button data-act="mapzoom" data-v="fit">Fit</button><button data-act="mapzoom" data-v="in" aria-label="Zoom in">+</button></div>
       ${isDMish() ? `<button class="btn${MAP.asPlayer ? ' pri' : ''}" data-act="mapasplayer" title="See exactly what players see">${MAP.asPlayer ? 'Seeing it as players do' : 'See it as players do'}</button>` : ''}
       <span class="spacer"></span><span class="small muted">${esc(meta.name || '')}</span>
     </div>` : '';
   const G = meta ? mapGeom(meta) : null;
-  const settings = meta && edit ? `<details class="panel mapset" data-k="mapset"><summary class="ph">Map settings</summary><div class="stack">
-      <div class="grid3">
-        <label class="field"><span class="lbl">Squares across</span><input type="number" id="f-map-across" min="2" max="200" step="0.5" data-act="mapgrid" data-k="across" value="${esc(+(meta.w / G.cell).toFixed(1))}"></label>
-        <label class="field"><span class="lbl">Square size (pixels)</span><input type="number" id="f-map-cell" min="6" max="1000" step="0.1" data-act="mapgrid" data-k="cell" value="${esc(+G.cell.toFixed(1))}"></label>
-        <label class="field"><span class="lbl">Nudge grid right</span><input type="number" id="f-map-ox" step="1" data-act="mapgrid" data-k="ox" value="${esc(Math.round(+meta.ox || 0))}"></label>
-        <label class="field"><span class="lbl">Nudge grid down</span><input type="number" id="f-map-oy" step="1" data-act="mapgrid" data-k="oy" value="${esc(Math.round(+meta.oy || 0))}"></label>
-        <label class="field"><span class="lbl">Feet per square</span><input type="number" id="f-map-ft" min="1" max="100" data-act="mapgrid" data-k="ft" value="${esc(meta.ft || 5)}"></label>
-      </div>
-      <div class="row"><button class="btn sm" data-act="mapdetect">Find the grid in the picture</button><span class="small muted">Or count the squares along the top edge and type that number, then nudge until the lines sit on the picture's lines. The grid is ${G.cols} × ${G.rows} squares.</span></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-act="mapgrid" data-k="lines"${meta.lines !== false ? ' checked' : ''}> Draw grid lines</label>
-        <label class="chk"><input type="checkbox" data-act="mapgrid" data-k="fog"${meta.fog ? ' checked' : ''}> Fog of war</label></div>
-      <div class="row"><label class="chk"><input type="checkbox" data-act="maplock"${meta.plock ? '' : ' checked'}> Players can move their tokens</label></div>
-      <div class="stack"><div class="lbl">DM markers</div>
-        ${marksOf(meta).map(m => `<div class="row"><span class="tdot mark" style="background:${esc(m.color)};border-color:rgba(0,0,0,.6);color:#14110c;border-radius:22%">${esc(mapLabel(m.name))}</span><span class="grow small">${esc(m.name)}${m.hidden ? ' <span class="muted">(hidden)</span>' : ''}</span><button class="btn ghost sm" data-act="markhide" data-v="${esc(m.id)}">${m.hidden ? 'Show' : 'Hide'}</button><button class="btn ghost sm danger" data-act="markdel" data-v="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`).join('')}
-        <div class="row"><input type="text" id="f-mark-name" maxlength="40" placeholder="NPC, door, trap, loot…" aria-label="Marker name" style="width:150px"><select id="f-mark-col" aria-label="Marker colour">${MARK_COLORS.map(([l, c]) => opt(c, l)).join('')}</select><label class="chk small"><input type="checkbox" id="f-mark-hid"> Hidden from players</label><button class="btn sm" data-act="markadd">Add marker</button></div>
-        <span class="small muted">A new marker waits under “Not on the map” until you place it. Hidden markers stay off players’ screens until you show them.</span></div>
-      ${meta.fog ? `<div class="row"><button class="btn sm" data-act="mapfogall" data-v="1">Reveal everything</button><button class="btn sm" data-act="mapfogall" data-v="0">Cover everything</button><span class="small muted">Then use Reveal and Hide on the toolbar.</span></div>` : ''}
-      <div class="row"><label class="btn sm">Replace the picture<input class="hidden-input" type="file" id="f-mapfile" accept="image/*"></label><button class="btn sm danger" data-act="mapclear">Take the map down</button>${MAP.busy ? `<b class="small">${esc(MAP.busy)}</b>` : ''}</div>
+  const gp = meta ? (meta.alpha == null ? 0.35 : clamp(+meta.alpha, 0.05, 1)) : 0;
+  const settings = meta && ded ? `<details class="panel mapset" data-k="mapset"><summary class="ph">Map settings</summary><div class="stack">
+      <details class="mapgrp" data-k="mapset-grid" open><summary>Grid</summary><div class="stack">
+        <div class="grid3">
+          <label class="field"><span class="lbl">Squares across</span><input type="number" id="f-map-across" min="2" max="200" step="0.5" data-act="mapgrid" data-k="across" value="${esc(+(meta.w / G.cell).toFixed(1))}"></label>
+          <label class="field"><span class="lbl">Square size (pixels)</span><input type="number" id="f-map-cell" min="6" max="1000" step="0.1" data-act="mapgrid" data-k="cell" value="${esc(+G.cell.toFixed(1))}"></label>
+          <label class="field"><span class="lbl">Nudge grid right</span><input type="number" id="f-map-ox" step="1" data-act="mapgrid" data-k="ox" value="${esc(Math.round(+meta.ox || 0))}"></label>
+          <label class="field"><span class="lbl">Nudge grid down</span><input type="number" id="f-map-oy" step="1" data-act="mapgrid" data-k="oy" value="${esc(Math.round(+meta.oy || 0))}"></label>
+          <label class="field"><span class="lbl">Feet per square</span><input type="number" id="f-map-ft" min="1" max="100" data-act="mapgrid" data-k="ft" value="${esc(meta.ft || 5)}"></label>
+          <label class="field"><span class="lbl">Diagonals</span><select id="f-map-diag" data-act="mapgrid" data-k="diag">${opt('', 'All 5 ft', !G.diag)}${opt('5-10-5', '5-10-5 (DMG)', G.diag)}</select></label>
+        </div>
+        <div class="row"><button class="btn sm" data-act="mapdetect">Find the grid in the picture</button><span class="small muted">Or count the squares along the top edge and type that number, then nudge until the lines sit on the picture's lines. The grid is ${G.cols} × ${G.rows} squares.</span></div>
+        <div class="row"><label class="field"><span class="lbl">Squares the box covers</span><input type="number" id="f-map-lun" min="1" max="30" data-act="maplun" value="${MAP.lu}" style="width:84px"></label><button class="btn sm${MAP.tool === 'lineup' ? ' pri' : ''}" data-act="maplu">Line up by hand</button><span class="small muted">Then drag a box over that many printed squares, across and down.</span></div>
+        <div class="row"><label class="chk"><input type="checkbox" data-act="mapgrid" data-k="lines"${meta.lines !== false ? ' checked' : ''}> Draw grid lines</label></div>
+        <div class="grid3"><label class="field"><span class="lbl">Line colour</span><input type="color" id="f-map-gc" data-act="mapgrid" data-k="gc" value="${MAP_HEX.test(meta.gc) ? esc(meta.gc) : '#000000'}"></label>
+          <label class="field"><span class="lbl">Opacity %</span><input type="number" id="f-map-ga" min="5" max="100" data-act="mapgrid" data-k="alpha" value="${Math.round(gp * 100)}"></label>
+          <label class="field"><span class="lbl">Thickness (px)</span><input type="number" id="f-map-gw" min="1" max="8" step="0.5" data-act="mapgrid" data-k="gw" value="${esc(meta.gw ? clamp(+meta.gw, 1, 8) : +Math.max(1, G.cell / 45).toFixed(1))}"></label></div>
+      </div></details>
+      <details class="mapgrp" data-k="mapset-fog" open><summary>Fog and players</summary><div class="stack">
+        <div class="row"><label class="chk"><input type="checkbox" data-act="mapgrid" data-k="fog"${meta.fog ? ' checked' : ''}> Fog of war</label>
+          <label class="chk"><input type="checkbox" data-act="maplock"${meta.plock ? '' : ' checked'}> Players can move their tokens</label></div>
+        ${meta.fog ? `<div class="row"><button class="btn sm" data-act="mapfogall" data-v="1">Reveal everything</button><button class="btn sm" data-act="mapfogall" data-v="0">Cover everything</button><span class="small muted">Then use Reveal and Hide on the toolbar.</span></div>` : ''}
+      </div></details>
+      <details class="mapgrp" data-k="mapset-marks" open><summary>Markers and icons</summary><div class="stack">
+        <div class="lbl">DM markers</div>
+        ${marksOf(meta).map(m => `<div class="row"><span class="tdot mark" style="background:${esc(m.color)};border-color:rgba(0,0,0,.6);color:${mapDark(String(m.color)) ? '#ffffff' : '#14110c'};border-radius:22%">${mapIconHtml(m.ic) || esc(mapLabel(m.name))}</span><span class="grow small">${esc(m.name)}${m.hidden ? ' <span class="muted">(hidden)</span>' : ''}</span><button class="btn ghost sm" data-act="mapsel" data-v="mk|${esc(m.id)}">Edit</button><button class="btn ghost sm" data-act="markhide" data-v="${esc(m.id)}">${m.hidden ? 'Show' : 'Hide'}</button><button class="btn ghost sm danger" data-act="markdel" data-v="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">Remove</button></div>`).join('')}
+        <div class="row"><input type="text" id="f-mark-name" maxlength="40" placeholder="NPC, door, trap, loot…" aria-label="Marker name" style="width:150px"><select id="f-mark-col" aria-label="Marker colour">${MARK_COLORS.map(([l, c]) => opt(c, l)).join('')}</select><label class="chk small"><input type="checkbox" id="f-mark-hid"> Hidden from players</label></div>
+        <div class="lbl">Icon for the new marker</div>${mapPicker(MAP.newIc, 'new')}
+        <div class="row"><button class="btn sm" data-act="markadd">Add marker</button></div>
+        <span class="small muted">A new marker waits for you to tap the map, then you can drag it. Select a marker (or a monster) to change its name, colour, icon and size. Hidden markers stay off players’ screens until you show them.</span>
+        <div class="lbl">My icons (${Object.keys(MAP.icons).length} of ${MAP_ICON_MAX})</div>
+        <div class="row">${Object.entries(MAP.icons).map(([id, v]) => `<span class="myico"><span class="tdot ico">${mapIconHtml(id)}</span><button class="btn ghost sm danger" data-act="icondel" data-v="${esc(id)}" aria-label="Remove icon ${esc(v.n)}" title="Remove ${esc(v.n)}">${svgIcon('x', 14)}</button></span>`).join('')}<label class="btn sm">Add an icon<input class="hidden-input" type="file" id="f-mapicon" accept="image/*"></label></div>
+        <span class="small muted">Pictures are shrunk to 128 pixels and keep their see-through parts. Every player sees these icons; deleting one puts initials back.</span>
+      </div></details>
+      <details class="mapgrp" data-k="mapset-pic"><summary>Picture</summary><div class="stack">
+        <label class="field"><span class="lbl">Map name</span><input type="text" id="f-map-name" maxlength="60" data-act="mapname" value="${esc(meta.name || '')}"></label>
+        <div class="row"><label class="btn sm">Replace the picture<input class="hidden-input" type="file" id="f-mapfile" accept="image/*"></label><button class="btn sm danger" data-act="mapclear">Take the map down</button>${MAP.busy ? `<b class="small">${esc(MAP.busy)}</b>` : ''}</div>
+        <div class="lbl">Or start over with an empty grid</div>${mapBlankForm()}
+      </div></details>
     </div></details>` : '';
-  const turn = cur ? `<div class="panel stack mapturn"><div class="lbl">Round ${esc(round || 1)}</div><div class="row"><b class="grow">${esc(cur.name)}’s turn</b>${isDMish() ? `<button class="btn sm pri" data-act="cnext">Next turn</button>` : ''}</div></div>` : '';
+  const turn = cur ? `<div class="panel stack mapturn"><div class="lbl">Round ${esc(round || 1)}</div><div class="row"><b class="grow">${esc(cur.name)}’s turn</b>${dm ? `<button class="btn sm pri" data-act="cnext">Next turn</button>` : ''}</div></div>` : '';
   let info = '';
   if (sel) {
-    const amt = isDMish() && sel.kind !== 'mark' ? `<div class="row"><input type="number" id="f-map-amt" min="0" placeholder="Amount" style="width:90px"><button class="btn sm" data-act="mapdmg">Damage</button><button class="btn sm" data-act="mapheal">Heal</button></div>` : '';
-    const hp = sel.kind === 'pc' || isDMish() ? (sel.hpText ? `<span class="num"><b>${esc(sel.hpText)}</b> HP</span>` : '') : `<span>${esc(sel.st || '')}</span>`;
+    const amt = dm && sel.kind !== 'mark' ? `<div class="row"><input type="number" id="f-map-amt" min="0" placeholder="Amount" style="width:90px"><button class="btn sm" data-act="mapdmg">Damage</button><button class="btn sm" data-act="mapheal">Heal</button></div>` : '';
+    const hp = sel.kind === 'pc' || dm ? (sel.hpText ? `<span class="num"><b>${esc(sel.hpText)}</b> HP</span>` : '') : `<span>${esc(sel.st || '')}</span>`;
+    const mk = ded && sel.kind === 'mark' ? marksOf(meta).find(m => 'mk|' + m.id === sel.key) : null;
+    const look = mk ? `<div class="stack mapedit">
+        <label class="field"><span class="lbl">Name</span><input type="text" id="f-mk-edit" maxlength="40" data-act="mkedit" data-k="name" value="${esc(mk.name)}"></label>
+        <div class="row"><span class="lbl">Colour</span>${MARK_COLORS.map(([l, c]) => `<button type="button" class="swatch" data-act="mkedit" data-k="color" data-v="${c}" style="background:${c}" title="${l}" aria-label="${l}"${pressed(String(mk.color).toLowerCase() === c)}></button>`).join('')}<input type="color" data-act="mkedit" data-k="color" value="${MAP_HEX.test(mk.color) ? esc(mk.color) : '#e7716c'}" aria-label="Any colour"></div>
+        <div class="lbl">Icon</div>${mapPicker(mk.ic, 'sel')}${mapSizeSel(sel.sz)}
+        <div class="row"><button class="btn sm" data-act="mkcopy">Copy</button></div></div>`
+      : ded && sel.kind === 'mon' ? `<div class="stack mapedit"><div class="lbl">Icon</div>${mapPicker(sel.ic, 'sel')}${mapSizeSel(sel.szo, true)}</div>`
+        : sel.kind === 'pc' && sel.canMove ? `<div class="stack mapedit">${mapSizeSel(sel.sz)}</div>` : '';
     info = `<div class="panel stack mapinfo"><div class="row"><b class="grow">${esc(sel.name)}</b>${sel.hidden ? '<span class="pill">hidden</span>' : ''}<button class="btn ghost sm" data-act="mapsel" data-v="" aria-label="Close">${svgIcon('x', 16)}</button></div>
-      <div class="row small">${hp}${sel.ac != null && (sel.kind === 'pc' || isDMish()) ? `<span class="num">AC ${esc(sel.ac)}</span>` : ''}${sel.kind === 'pc' ? `<span class="muted">${esc(sel.who || '')}</span>` : ''}</div>
+      <div class="row small">${hp}${sel.ac != null && (sel.kind === 'pc' || dm) ? `<span class="num">AC ${esc(sel.ac)}</span>` : ''}${sel.kind === 'pc' ? `<span class="muted">${esc(sel.who || '')}</span>` : ''}</div>
       ${sel.conds.length ? `<div class="row small">${sel.conds.map(c => `<span class="pill bad">${esc(c)}</span>`).join('')}</div>` : ''}
-      ${amt}
-      <div class="row">${sel.canMove ? `<button class="btn sm" data-act="mapoff" data-v="${esc(sel.key)}">Take off the map</button>` : ''}${isDMish() && sel.kind === 'mon' ? `<button class="btn sm" data-act="chide" data-v="${esc(sel.key)}">${sel.hidden ? 'Show to players' : 'Hide from players'}</button>` : ''}${isDMish() && sel.kind === 'mark' ? `<button class="btn sm" data-act="markhide" data-v="${esc(sel.key.slice(3))}">${sel.hidden ? 'Show to players' : 'Hide from players'}</button><button class="btn sm danger" data-act="markdel" data-v="${esc(sel.key.slice(3))}">Remove marker</button>` : ''}</div>
+      ${look}${amt}
+      <div class="row">${sel.canMove ? `<button class="btn sm" data-act="mapoff" data-v="${esc(sel.key)}">Take off the map</button>` : ''}${dm && sel.kind === 'mon' ? `<button class="btn sm" data-act="chide" data-v="${esc(sel.key)}">${sel.hidden ? 'Show to players' : 'Hide from players'}</button>` : ''}${dm && sel.kind === 'mark' ? `<button class="btn sm" data-act="markhide" data-v="${esc(sel.key.slice(3))}">${sel.hidden ? 'Show to players' : 'Hide from players'}</button><button class="btn sm danger" data-act="markdel" data-v="${esc(sel.key.slice(3))}">Remove marker</button>` : ''}</div>
       ${sel.canMove ? '<span class="small muted">Tap a square on the map to move it there, or use the arrow keys.</span>' : ''}</div>`;
   }
   const tray = meta ? `<div class="panel stack"><div class="lbl">Not on the map</div>
-      ${off.length ? off.map(t => `<div class="row"><span class="tdot ${t.kind}"${t.color ? ` style="background:${esc(t.color)};border-color:rgba(0,0,0,.6);color:#14110c;border-radius:22%"` : ''}>${esc(mapLabel(t.name))}</span><span class="grow small">${esc(t.name)}${t.hidden ? ' <span class="muted">(hidden)</span>' : ''}</span><button class="btn sm${MAP.placing === t.key ? ' pri' : ''}" data-act="mapplace" data-v="${esc(t.key)}">${MAP.placing === t.key ? 'Tap the map' : 'Place'}</button></div>`).join('') : '<span class="small muted">Everyone is on the map.</span>'}
-      ${isDMish() && off.filter(t => t.kind === 'pc').length > 1 ? `<button class="btn sm" data-act="mapparty">Put the whole party in the middle</button>` : ''}
-      ${isDMish() && off.length > 1 ? `<button class="btn sm" data-act="mapall">Place all</button>` : ''}
-      ${isDMish() && !cbt().list.some(c => c.kind === 'mon') ? '<span class="small muted">Monsters come from the Combat tab. Add them there and they show up here.</span>' : ''}
+      ${off.length ? off.map(t => `<div class="row"><span class="tdot ${t.kind}"${t.color ? ` style="background:${esc(t.color)};border-color:rgba(0,0,0,.6);color:${mapDark(t.color) ? '#ffffff' : '#14110c'};border-radius:22%"` : ''}>${esc(mapLabel(t.name))}</span><span class="grow small">${esc(t.name)}${t.hidden ? ' <span class="muted">(hidden)</span>' : ''}</span><button class="btn sm${MAP.placing === t.key ? ' pri' : ''}" data-act="mapplace" data-v="${esc(t.key)}">${MAP.placing === t.key ? 'Tap the map' : 'Place'}</button></div>`).join('') : '<span class="small muted">Everyone is on the map.</span>'}
+      ${dm && off.filter(t => t.kind === 'pc').length > 1 ? `<button class="btn sm" data-act="mapparty">Put the whole party in the middle</button>` : ''}
+      ${dm && off.length > 1 ? `<button class="btn sm" data-act="mapall">Place all</button>` : ''}
+      ${dm && !cbt().list.some(c => c.kind === 'mon') ? '<span class="small muted">Monsters come from the Combat tab. Add them there and they show up here.</span>' : ''}
     </div>` : '';
-  const help = meta ? `<p class="small muted maphelp">Drag the map to look around, scroll or pinch to zoom, double-click or double-tap to ping everyone. To move a token, drag it, or tap it and then tap a square. ${isDMish() ? 'You can move every token; players move their own.' : mapLocked() ? 'Tokens locked by the DM.' : 'You can move your own character.'}</p>` : '';
+  const help = meta ? `<p class="small muted maphelp">Drag the map to look around, scroll or pinch to zoom, double-click or double-tap to ping everyone. To move a token, drag it, or tap it and then tap a square. ${dm ? 'You can move every token; players move their own.' : mapLocked() ? 'Tokens locked by the DM.' : 'You can move your own character.'}</p>` : '';
   return `<div class="row" style="margin-bottom:10px"><h2 style="font-family:var(--f-display);font-size:26px">Battle map</h2>${isDMish() && window.PL_SITE && meta ? `<a class="btn sm ghost" href="?v=map&pv=1${location.hash}" target="_blank" rel="noopener">Open a TV view</a>` : ''}</div>
     ${bar}
     <div class="maplay"><div class="mapmain">${mount}${help}</div><aside class="maptray stack">${turn}${info}${tray}${settings}</aside></div>`;
@@ -8419,7 +8692,7 @@ Object.assign(ACT, {
   mapplace(el) { const k = el.dataset.v; MAP.placing = MAP.placing === k ? '' : k; MAP.chain = true; if (MAP.placing) { const t = mapTok(k); toastMsg('Tap the map where ' + ((t && t.name) || 'it') + ' should go.'); } queueRender(); },
   mapparty() {
     const c = mapCenterCell(); const taken = mapTaken();
-    for (const t of mapTokens().filter(t => t.kind === 'pc' && !t.pos && t.canMove)) { const f = mapFree(c.x, c.y, 1, taken); taken.add(f.x + ',' + f.y); mapMove(t, f.x, f.y); }
+    for (const t of mapTokens().filter(t => t.kind === 'pc' && !t.pos && t.canMove)) { const f = mapFree(c.x, c.y, t.sz, taken); for (let i = 0; i < t.sz; i++) for (let j = 0; j < t.sz; j++) taken.add((f.x + i) + ',' + (f.y + j)); mapMove(t, f.x, f.y); }
   },
   mapall() {   // every unplaced character and monster in one row, to the right of the party tokens (or the middle of the view)
     const toks = mapTokens(), pcs = toks.filter(t => t.kind === 'pc' && t.pos), c = mapCenterCell(), taken = mapTaken();
@@ -8435,7 +8708,11 @@ Object.assign(ACT, {
   mapgrid(el) {
     const k = el.dataset.k; if (!MAP.meta) return;
     if (k === 'lines' || k === 'fog') { const p = { [k]: !!el.checked }; if (k === 'fog' && el.checked && !MAP.meta.reveal) { const G = mapGeom(); p.reveal = mapBitsEncode(new Uint8Array(Math.ceil(G.cols * G.rows / 8))); p.rc = G.cols + 'x' + G.rows; } if (k === 'fog' && !el.checked && (MAP.tool === 'reveal' || MAP.tool === 'hide')) MAP.tool = 'move'; mapSaveMeta(p); return; }
+    if (k === 'gc') { if (MAP_HEX.test(el.value)) mapSaveMeta({ gc: el.value.toLowerCase() }); else toastMsg('Use a colour like #1a2b3c.'); return; }
+    if (k === 'diag') { mapSaveMeta({ diag: el.value === '5-10-5' ? '5-10-5' : '' }); return; }
     let v = +el.value; if (!isFinite(v)) return;
+    if (k === 'alpha') { mapSaveMeta({ alpha: clamp(Math.round(v), 5, 100) / 100 }); return; }
+    if (k === 'gw') { mapSaveMeta({ gw: clamp(v, 1, 8) }); return; }
     if (k === 'across') { v = clamp(v, 2, 200); mapSaveMeta({ across: Math.round(v), cell: +(MAP.meta.w / v).toFixed(3) }); return; }
     if (k === 'cell') { v = clamp(v, 6, 1000); mapSaveMeta({ cell: v, across: Math.round(MAP.meta.w / v) }); return; }
     if (k === 'ft') v = clamp(Math.round(v), 1, 100);
@@ -8447,7 +8724,11 @@ Object.assign(ACT, {
     if (!MAP.meta || !nm) { toastMsg('Give the marker a name first.'); return; }
     const color = (document.getElementById('f-mark-col') || {}).value, hidden = !!(document.getElementById('f-mark-hid') || {}).checked;
     document.getElementById('f-mark-name').value = '';
-    mapSaveMeta({ marks: marksOf(MAP.meta).concat([{ id: uid('mk'), name: nm, color: MARK_COLORS.some(c => c[1] === color) ? color : MARK_COLORS[0][1], hidden, pos: null }]) });
+    const m = { id: uid('mk'), name: nm, color: MARK_COLORS.some(c => c[1] === color) ? color : MARK_COLORS[0][1], hidden, pos: null };
+    if (MAP.newIc) m.ic = MAP.newIc;
+    MAP.newIc = '';
+    mapSaveMeta({ marks: marksOf(MAP.meta).concat([m]) });
+    MAP.placing = 'mk|' + m.id; MAP.chain = false; toastMsg('Tap the map where ' + nm + ' goes.'); queueRender();   // straight into placing
   },
   markhide(el) { const m = marksOf(MAP.meta).find(m => m.id === el.dataset.v); if (m) mapMark('mk|' + m.id, { hidden: !m.hidden }); },
   markdel(el) { if (MAP.sel === 'mk|' + el.dataset.v) MAP.sel = ''; mapSaveMeta({ marks: marksOf(MAP.meta).filter(m => m.id !== el.dataset.v) }); },
@@ -8458,6 +8739,72 @@ Object.assign(ACT, {
     mapSaveMeta({ reveal: mapBitsEncode(arr), rc: G.cols + 'x' + G.rows });
   },
   mapclear() { confirmBox('Take the map down?', 'Players stop seeing it, and every token goes back off the map. Your fight on the Combat tab stays as it is.', 'Take it down', () => mapRemove(), true); },
+});
+
+/* a token changes size: keep it on the map (clamped), and for a monster 0 means "back to the stat block" */
+function mapResize(t, n) {
+  const meta = MAP.meta, G = mapGeom(meta), at = sz => (t.pos ? { m: meta.id, x: clamp(t.pos.x, 0, Math.max(0, G.cols - sz)), y: clamp(t.pos.y, 0, Math.max(0, G.rows - sz)) } : null);
+  if (t.kind === 'pc') { const [, owner, cid] = t.key.split('|'), x = findChar(cid, owner), sz = mapSz(n); if (x) savePlay(x.ch, Object.assign({ sz }, t.pos ? { pos: at(sz) } : {})); }
+  else if (t.kind === 'mark') { const sz = mapSz(n); mapMark(t.key, Object.assign({ sz }, t.pos ? { pos: at(sz) } : {})); }
+  else if (isDMish()) { const cb = cbt(), c = cb.list.find(c => c.id === t.key); if (!c) return; if (n) c.sz = mapSz(n); else delete c.sz; if (c.pos && t.pos) c.pos = at(monSize(c)); saveCombat(cb); }
+  queueRender();
+}
+Object.assign(ACT, {
+  mapdraw(el) {
+    const k = el.dataset.k, v = el.type === 'checkbox' ? el.checked : el.value;
+    if (k === 'dsh' && ['pen', 'line', 'box', 'circle', 'text', 'erase'].includes(v)) MAP.dsh = v;
+    else if (k === 'dcol' && MAP_HEX.test(v)) MAP.dcol = v.toLowerCase();
+    else if (k === 'dw') MAP.dw = clamp(Math.round(+v) || 6, 1, 40);
+    else if (k === 'dfill' || k === 'dsnap') MAP[k] = !!v;
+    queueRender();
+  },
+  mapdundo() { const d = (MAP.meta && MAP.meta.draw) || []; if (mapCanEdit() && d.length) mapSaveMeta({ draw: d.slice(0, -1) }, true); },
+  mapdclear() { if (mapCanEdit() && MAP.meta && (MAP.meta.draw || []).length) confirmBox('Clear the whole drawing?', 'Every line, shape and label you drew on this map goes away for everyone.', 'Clear all', () => mapSaveMeta({ draw: [] }, true), true); },
+  maplu() { MAP.tool = MAP.tool === 'lineup' ? 'move' : 'lineup'; MAP.placing = ''; queueRender(); },
+  maplun(el) { MAP.lu = clamp(Math.round(+el.value) || 3, 1, 30); queueRender(); },
+  mapname(el) { if (mapCanEdit() && MAP.meta) mapSaveMeta({ name: String(el.value || '').trim().slice(0, 60) || 'Map' }); },
+  mapicon(el) {
+    const id = el.dataset.v || '';
+    if (id && !mapBuiltin(id) && !MAP.icons[id]) return;
+    if (el.dataset.t === 'new') { MAP.newIc = id; el.closest('.icopick').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el))); return; }   // no redraw: it would untick Hidden from players
+    const k = MAP.sel; if (!k || !mapCanEdit()) return;
+    if (k.startsWith('mk|')) mapMark(k, { ic: id });
+    else { const cb = cbt(), c = cb.list.find(c => c.id === k && c.kind === 'mon'); if (c) { if (id) c.ic = id; else delete c.ic; saveCombat(cb); } }
+    queueRender();
+  },
+  icondel(el) { mapIconsSave({ [el.dataset.v]: null }); toastMsg('Icon removed. Tokens that used it show initials again.'); },
+  mkedit(el) {
+    const k = el.dataset.k, key = MAP.sel, m = key && marksOf(MAP.meta).find(m => 'mk|' + m.id === key); if (!m || !mapCanEdit()) return;
+    let v = el.dataset.v != null ? el.dataset.v : el.value;
+    if (k === 'name') { v = String(v).trim().slice(0, 40); if (!v) { queueRender(); return; } }
+    else if (k === 'color') { if (!MAP_HEX.test(v)) return; v = v.toLowerCase(); }
+    else return;
+    mapMark(key, { [k]: v });
+  },
+  mkcopy() {
+    const key = MAP.sel, m = key && marksOf(MAP.meta).find(m => 'mk|' + m.id === key); if (!m || !mapCanEdit()) return;
+    const n = Object.assign({}, m, { id: uid('mk'), pos: null }), sz = mapSz(m.sz);
+    if (m.pos && m.pos.m === MAP.meta.id) { const f = mapFree(m.pos.x + sz, m.pos.y, sz, mapTaken()); n.pos = { m: MAP.meta.id, x: f.x, y: f.y }; }
+    mapSaveMeta({ marks: marksOf(MAP.meta).concat([n]) }); MAP.sel = 'mk|' + n.id;
+    if (!n.pos) MAP.placing = MAP.sel;
+    queueRender();
+  },
+  mapsz(el) { const t = MAP.sel && mapTok(MAP.sel); if (t && t.canMove) mapResize(t, Math.round(+el.value) || 0); },
+  async mapblank() {
+    if (!mapCanEdit()) return;
+    const num = (id, d) => clamp(Math.round(+(document.getElementById(id) || {}).value) || d, 5, 100), cw = num('f-bl-w', 30), ch = num('f-bl-h', 20);
+    const sf = (document.getElementById('f-bl-s') || {}).value, pal = MAP_SURF[sf] || MAP_SURF.stone;
+    const cell = Math.min(100, Math.floor(MAP_MAXDIM / Math.max(cw, ch))), w = cw * cell, h = ch * cell;
+    MAP.busy = 'Making the map…'; queueRender();
+    try {
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d'); cx.fillStyle = pal[0]; cx.fillRect(0, 0, w, h);
+      cx.globalAlpha = 0.5;
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { cx.fillStyle = pal[1 + Math.floor(Math.random() * 2)]; cx.fillRect(x * cell, y * cell, cell, cell); }
+      await mapPublish(cv.toDataURL('image/jpeg', 0.85), w, h, { cell, ox: 0, oy: 0 }, 'Blank map', Object.assign({ lines: true }, sf === 'dark' ? { gc: '#ffffff', alpha: 0.2 } : {}));
+    } catch (e) { toastMsg((e && e.message) || 'The map could not be made.'); }
+    finally { MAP.busy = ''; queueRender(); }
+  },
 });
 
 /* ===== imported feats: keep each feat's kind =====
@@ -8836,7 +9183,8 @@ function resolveTurnMsg(m) {
   }
   if (m.act === 'cmv') {   // the owner moves their companion's token
     const c = cb.list.find(x => x.id === m.id && x.own && x.own === m.owner), p = m.pos;
-    if (c) { c.pos = p && p.m ? { m: String(p.m), x: Math.round(+p.x) || 0, y: Math.round(+p.y) || 0 } : null; saveCombat(cb); }
+    const G = p && MAP.meta && p.m === MAP.meta.id && mapGeom();
+    if (c) { c.pos = G ? { m: MAP.meta.id, x: clamp(Math.round(+p.x) || 0, 0, Math.max(0, G.cols - monSize(c))), y: clamp(Math.round(+p.y) || 0, 0, Math.max(0, G.rows - monSize(c))) } : null; saveCombat(cb); }
     return;
   }
   if (m.act === 'end') { const c = cb.list.find(x => x.id === cb.cur); if (c && c.kind === 'pc' && c.cid === m.cid) { stepTurn(1); } }
