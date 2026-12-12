@@ -6491,7 +6491,7 @@ function encAdd(list) {
 function addGroup(def, rs, n, hidden) {
   const cb = cbt(), o = { roll: RUN.hpm === 'roll', memo: RUN.grp ? {} : null };
   for (const nm of uniqueNames(cb, def.name, n)) addMonster(cb, def, rs, nm, hidden, o);
-  sortCombat(cb); saveCombat(cb); toastMsg(`Added ${n} × ${def.name}${hidden ? ' (hidden)' : ''}.`); queueRender();
+  sortCombat(cb); saveCombat(cb); toastMsg(`Added ${n} × ${def.name}${hidden ? ' (hidden)' : RUN.unk ? ' (players see an unknown creature)' : ''}.`); queueRender();
 }
 const seenName = c => c.hidden ? 'Something unseen' : c.name;
 /* Build 39: a hidden monster's own rolls and notes go to the DM only; an attack or save that hits a character still reaches the table */
@@ -10325,7 +10325,7 @@ function mbPrev(m) {
   const d = m.sel && registry(m.rs).monsters.get(m.sel);
   if (!d) return `<div class="empty">Tap a monster to read its stat block and add it.</div>`;
   return `<div class="row"><button class="btn ghost sm mbback" data-act="mbback">Back to the list</button><h3 style="font-family:var(--f-display);font-size:20px">${esc(d.name)}</h3><span class="pill">${monSrc(d)}</span></div>
-    <div class="row"><label class="row" style="gap:6px">How many<input type="number" id="f-mbn" min="1" max="20" value="${m.n}" style="width:70px"></label><label class="chk small"><input type="checkbox" id="f-mbh"${m.hid ? ' checked' : ''}> add hidden</label><button class="btn pri" data-act="mbadd">Add to fight</button><button class="btn" data-act="mbenc">Add to encounter</button></div>
+    <div class="row"><label class="row" style="gap:6px">How many<input type="number" id="f-mbn" min="1" max="20" value="${m.n}" style="width:70px"></label><label class="chk small" title="Players see it in the fight as Unknown creature, never its name"><input type="checkbox" data-act="munk"${RUN.unk ? ' checked' : ''}> add as unknown</label><label class="chk small"><input type="checkbox" id="f-mbh"${m.hid ? ' checked' : ''}> add hidden</label><button class="btn pri" data-act="mbadd">Add to fight</button><button class="btn" data-act="mbenc">Add to encounter</button></div>
     <div class="small muted" id="mb-msg" role="status"></div>
     <div class="rt">${monHtml(d)}</div>`;
 }
