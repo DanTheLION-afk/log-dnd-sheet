@@ -3914,7 +3914,7 @@ function knownSpells(ch, D) {
   }
   const xab = D.extraAb || 'cha';
   for (const id of ch.extraSpells || []) { const s = look(ch, 'spells', id); if (s) known.push({ s, c: { id: '', name: 'Other', ab: xab, dc: 8 + D.pb + D.sdcB + D.m[xab], atk: D.pb + D.satkB + D.m[xab] } }); }
-  for (const g of D.grants || []) for (const x of g.spells) { const s = look(ch, 'spells', x.id); if (!s) continue; const r = x.free ? D.res.find(z => z.key === g.id + ':' + x.id) : null; known.push({ s, c: { id: g.id, name: g.name, ab: g.ab, dc: g.dc, atk: g.atk, freeTxt: r ? `free ${Math.max(0, r.max - (+(p.res || {})[r.key] || 0))} of ${r.max}` : '' } }); }
+  for (const g of D.grants || []) for (const x of g.spells) { const s = look(ch, 'spells', x.id); if (!s) continue; const r = x.free ? D.res.find(z => z.key === g.id + ':' + x.id) : null; known.push({ s, c: { id: g.id, name: g.name, ab: g.ab, dc: g.dc, atk: g.atk, freeTxt: r ? `free ${Math.max(0, r.max - (+(ch.play.res || {})[r.key] || 0))} of ${r.max}` : '' } }); }
   return known;
 }
 function sheetView(ch, D, ro, e) {
