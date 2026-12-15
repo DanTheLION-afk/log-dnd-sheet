@@ -1127,10 +1127,10 @@ const rnd = n => {
   if (window.crypto && crypto.getRandomValues) { const a = new Uint32Array(1); crypto.getRandomValues(a); return 1 + (a[0] % n); }
   return 1 + Math.floor(Math.random() * n);
 };
-function rollExpr(expr, mode) {
+function rollExpr(expr, mode, gw) {   // gw: Great Weapon Fighting on the first dice term, "low3" (2024: a 1 or 2 counts as 3) or "rr" (2014: reroll a 1 or 2 once)
   // supports NdM, NdMkhK, +/- constants; mode 'adv'|'dis' applies to a lone d20
   const parts = String(expr).replace(/\s+/g, '').replace(/−/g, '-').match(/[+-]?[^+-]+/g) || [];
-  let total = 0; const detail = []; let nat = null;
+  let total = 0; const detail = []; let nat = null, gwDone = false;
   for (let p of parts) {
     const neg = p[0] === '-'; if (p[0] === '+' || p[0] === '-') p = p.slice(1);
     const m = p.match(/^(\d*)d(\d+)(kh(\d+)|kl(\d+))?$/i);
@@ -1145,13 +1145,15 @@ function rollExpr(expr, mode) {
         continue;
       }
       for (let i = 0; i < Math.min(n, 100); i++) rolls.push(rnd(d));
+      let shown = rolls;
+      if (gw && !gwDone && !neg && d >= 3) { gwDone = true; const was = rolls; rolls = was.map(x => x > 2 ? x : gw === 'low3' ? 3 : rnd(d)); shown = was.map((x, i) => x === rolls[i] ? x : x + '→' + rolls[i]); }
       let kept = rolls.slice();
       if (m[4]) kept = rolls.slice().sort((x, y) => y - x).slice(0, +m[4]);
       if (m[5]) kept = rolls.slice().sort((x, y) => x - y).slice(0, +m[5]);
       const s = sum(kept);
       if (n === 1 && d === 20) nat = rolls[0];
       total += neg ? -s : s;
-      detail.push(`${neg ? '−' : ''}${rolls.length}d${d}${m[3] || ''} [${rolls.join(', ')}]`);   // counts above 100 are capped, so say what was rolled
+      detail.push(`${neg ? '−' : ''}${rolls.length}d${d}${m[3] || ''} [${shown.join(', ')}]`);   // counts above 100 are capped, so say what was rolled
     } else if (/^\d+$/.test(p)) {
       total += neg ? -(+p) : +p;
       detail.push((neg ? '−' : '+') + p);
@@ -1309,6 +1311,7 @@ function classGrants(ch, D, features) {
     const all = [].concat(ch.choices.discoveries || []).filter(Boolean).slice(0, 2).map(id => look(ch, 'spells', id)).filter(Boolean).map(s => ({ id: s.id, name: s.name, lvl: s.lvl, l: 6, free: 0, at: s.lvl, ok: true }));
     out.push({ key: 'disc', name: 'Magical Discoveries', ab: (bard && bard.ab) || 'cha', classGrant: 1, disc: 1, maxLvl: bard ? bard.maxLvl : 0, all, spells: all });
   }
+  if (features.some(z => z.cls === 'paladin' && /^paladin.s smite$/i.test(z.n))) { const s = look(ch, 'spells', 'divine-smite'); if (s) { const all = [{ id: s.id, name: s.name, lvl: 1, l: 2, free: 1, at: 1, ok: true, via: "Paladin's Smite" }]; out.push({ key: 'psmite', name: "Paladin's Smite", ab: 'cha', classGrant: 1, all, spells: all }); } }   // one free cast per Long Rest, tracked like the other free casts
   for (const g of out) { g.dc = 8 + D.pb + D.sdcB + D.m[g.ab]; g.atk = D.pb + D.satkB + D.m[g.ab]; g.id = 'g:' + g.key; D.grants.push(g); }
 }
 function classGrantPanel(ch, D, ro, R, g) {
@@ -1667,6 +1670,24 @@ function withFlex(sp) {
 }
 /* picks valid when +2/+1 or +1/+1/+1; 'open' while short of 3, 'bad' on two +2s or more than 3 */
 function flexState(b) { const v = ABIL.map(a => +(b || {})[a] || 0).filter(Boolean); const t = sum(v); return t > 3 || v.some(x => x > 2) || v.filter(x => x === 2).length > 1 ? 'bad' : t === 3 ? 'ok' : 'open'; }
+/* Aura of Protection for a character other than the paladin: the best aura among the party's paladins in the same fight, never two stacked.
+   With map positions on the current map the paladin must be within range (10 ft, 30 ft at paladin level 18); without positions it covers the whole fight.
+   shortcut: distance is measured between the tokens' top-left squares, upgrade if big tokens matter */
+function auraNear(ch) {
+  const inFight = id => ((S.init || {}).list || []).some(c => c.kind === 'pc' && c.cid === id);
+  if (!inFight(ch.id)) return 0;
+  let best = 0; derive.busy = true;
+  try {
+    for (const x of chars()) {
+      const p = x.ch; if (p.id === ch.id || !inFight(p.id) || !(p.classes || []).some(c => c.id === 'paladin' && c.lvl >= 6) || ((p.play || {}).cond || []).some(k => CONC_END.includes(k))) continue;
+      const g = derive(p).auraGive; if (!g) continue;
+      const a = (p.play || {}).pos, b = (ch.play || {}).pos, m = MAP.meta;
+      if (a && b && m && a.m === m.id && b.m === m.id && mapGeom() && mapFeet(a, b) > g.r) continue;
+      best = Math.max(best, g.b);
+    }
+  } finally { derive.busy = false; }
+  return best;
+}
 function derive(ch) {
   const D = { warn: [] };
   const R = registry(ch.ruleset);
@@ -1829,7 +1850,9 @@ function derive(ch) {
   }
   D.expCount = expCount;
   D.save = {};
-  const aura = hasFeature(/^aura of protection$/i) ? Math.max(1, D.m.cha) : 0;   // Paladin 6: your own saves (allies' bonus is the DM's to add)
+  const aura0 = hasFeature(/^aura of protection$/i) ? Math.max(1, D.m.cha) : 0;   // Paladin 6: your own saves; allies in the same fight get the best aura near them (auraNear)
+  D.auraGive = aura0 ? { b: aura0, r: cls.some(x => x.def.id === 'paladin' && x.c.lvl >= 18) ? 30 : 10 } : null;
+  const aura = Math.max(aura0, derive.busy ? 0 : auraNear(ch));
   for (const a of ABIL) D.save[a] = D.m[a] + (D.saveProf.has(a) ? D.pb : 0) + (+ch.bonus.save || 0) + itemBonus(ch, 'save') + gsum(G.save) + aura;
   D.chk = gsum(G.check);   // a bonus to every ability check, for the plain ability rolls
   D.sdcB = gsum(G.sdc); D.satkB = gsum(G.satk);   // Build 38: items and homebrew can add to spell save DC and spell attack rolls
@@ -1983,7 +2006,7 @@ function derive(ch) {
   /* attacks */
   D.attacks = [];
   const archery = hasChoice(/^archery$/i) || hasFeat('archery');
-  const twf = hasChoice(/^two-weapon fighting$/i) || hasFeat('two-weapon-fighting'), dueling = hasChoice(/^dueling$/i);
+  const twf = hasChoice(/^two-weapon fighting$/i) || hasFeat('two-weapon-fighting'), dueling = hasChoice(/^dueling$/i), gwf = hasChoice(/^great weapon fighting$/i) || hasFeat('great-weapon-fighting');
   const monkRow = cls.find(x => x.def.id === 'monk');
   const hasWM = is24 && (cls.some(x => hasFeatureIn(x, /^weapon mastery$/i)) || feats.some(x => /weapon master/i.test(x.f.name || '')));
   D.wmMax = 0; D.wmAllow = [];
@@ -2011,7 +2034,7 @@ function derive(ch) {
     let dice = w.dmg || '1';
     if (isMonkW && martialDie && diceAvg(martialDie) > diceAvg(dice)) dice = martialDie;
     const du = dueling && !ranged && !props.includes('two-handed') ? 2 : 0, dm = D.m[ab] + bonusDmg + du;   // du: Dueling (not for a two-handed grip)
-    D.attacks.push({ name: it.name || d.name, atk, dmg: dice + (dm ? (dm > 0 ? '+' : '-') + Math.abs(dm) : ''), two: w.two ? w.two + (dm - du ? (dm - du > 0 ? '+' : '-') + Math.abs(dm - du) : '') : null, dt: w.dt || '', props: (w.props || []).join(', '), range: w.range || '', prof, mastery: hasWM && wmHas(d) ? (w.mastery || '') : '', mAvail: hasWM ? (w.mastery || '') : '', ab, melee: !ranged, weapon: true, light: props.includes('light'), ammo: props.includes('ammunition'), off: !ranged && props.includes('light') ? dice + ((twf ? dm : Math.min(0, dm)) ? ((twf ? dm : Math.min(0, dm)) > 0 ? '+' : '-') + Math.abs(twf ? dm : Math.min(0, dm)) : '') : null });
+    D.attacks.push({ name: it.name || d.name, atk, dmg: dice + (dm ? (dm > 0 ? '+' : '-') + Math.abs(dm) : ''), two: w.two ? w.two + (dm - du ? (dm - du > 0 ? '+' : '-') + Math.abs(dm - du) : '') : null, dt: w.dt || '', props: (w.props || []).join(', '), range: w.range || '', prof, mastery: hasWM && wmHas(d) ? (w.mastery || '') : '', mAvail: hasWM ? (w.mastery || '') : '', ab, melee: !ranged, gwf: gwf && !ranged, weapon: true, mag: !!(+it.atk || +it.dmg), light: props.includes('light'), ammo: props.includes('ammunition'), off: !ranged && props.includes('light') ? dice + ((twf ? dm : Math.min(0, dm)) ? ((twf ? dm : Math.min(0, dm)) > 0 ? '+' : '-') + Math.abs(twf ? dm : Math.min(0, dm)) : '') : null });
   }
   {
     const ab = monkRow && D.m.dex > D.m.str ? 'dex' : 'str';
@@ -2439,14 +2462,16 @@ const FX_LIB = [
   { id: 'mark', n: 'Hunter’s Mark', dmg: '1d6', weaponOnly: 1, spells24: 1, note: 'Extra 1d6 on weapon hits against your marked quarry (the sheet adds it to every weapon hit, so switch it off for other targets).' },
   { id: 'hex', n: 'Hex', dmg: '1d6', weaponOnly: 1, spells: 1, note: 'Extra 1d6 Necrotic on hits against the cursed creature (the sheet adds it to every weapon hit). It has disadvantage on checks with the ability you chose.' },
   { id: 'favor', n: 'Divine Favor', dmg: '1d4', weaponOnly: 1 },
+  { id: 'mweapon', n: 'Magic Weapon', weaponOnly: 1, nomag: 1, note: 'A flat bonus (+1, or +2 / +3 from a higher slot: set when the spell is cast) to attack and damage rolls with one nonmagical weapon. Not Unarmed Strike, not spell attacks, not a weapon with its own magic bonus; not doubled on a crit. Lasts 1 hour (concentration in 2014 only).' },
   { id: 'sacred', n: 'Sacred Weapon', need: /^(channel divinity: )?sacred weapon$/i, atkAb: 'cha', weaponOnly: 1, note: 'Adds your Charisma modifier (at least +1) to attack rolls with the imbued weapon. Lasts 1 minute (2014) or 10 minutes (2024); switch it off when it ends.' },
   { id: 'idsmite', n: 'Improved Divine Smite', need: /^(improved divine smite|radiant strikes)$/i, dmg: '1d8', meleeOnly: 1, note: 'Extra 1d8 Radiant damage on every melee weapon hit (2024: or an Unarmed Strike).' },
+  { id: 'smite', n: 'Smite spell', weaponOnly: 1, once: 1, note: 'Armed by casting a smite spell (Searing, Thunderous, Branding…): its extra dice ride on your next weapon hit, then this switches itself off. A miss keeps it.' },
   { id: 'shield', n: 'Shield spell', ac: 5, note: 'Lasts until the start of your next turn.' },
   { id: 'sof', n: 'Shield of Faith', ac: 2 },
   { id: 'magearmor', n: 'Mage Armor', note: 'Base AC 13 + Dexterity modifier while you wear no armor.' },
   { id: 'heroism', n: 'Heroism', note: 'Immune to Frightened. Temporary hit points equal to the caster’s spellcasting modifier at the start of each of your turns.' },
   { id: 'faerie', n: 'Faerie Fire', advAgainst: 1, note: 'Attack rolls against you have advantage if the attacker can see you. You can’t benefit from Invisible.' },
-  { id: 'binsp', n: 'Bardic Inspiration', note: 'Once: add the die you were given to one ability check, attack roll or saving throw, then switch this off.' },
+  { id: 'binsp', n: 'Bardic Inspiration', note: 'Switch it on to add the die you were given (d6, d8, d10 or d12, the bard’s own) to your next ability check, attack roll or saving throw. It switches itself off after that one roll.' },
   { id: 'haste', n: 'Haste', ac: 2, advSv: 'dex', note: 'Advantage on Dexterity saves, doubled speed, one extra limited action. When it ends: 2014 you can’t move or act until after your next turn; 2024 you are Incapacitated with Speed 0 until the end of your next turn.' },
   { id: 'cover', n: 'Half cover', ac: 2 },
   { id: 'dstrike', n: 'Divine Strike', need: /^divine strike$/i, dmgFn: 'lvl', lvlCls: 'cleric', lvlAt: 14, die: '1d8', weaponOnly: 1, once: 1, note: 'Once on each of your turns: extra Necrotic or Radiant damage. Switches itself off after it lands.' },
@@ -2487,18 +2512,31 @@ function fxAvailable(ch, D) {
   const lib = FX_LIB.filter(f => (!f.need || names.some(n => f.need.test(n))) && (!f.rs || f.rs === ch.ruleset));
   return lib.concat((ch.customFx || []).map(f => Object.assign({ custom: 1 }, f)));
 }
+const bardDie = lvl => lvl >= 15 ? 12 : lvl >= 10 ? 10 : lvl >= 5 ? 8 : 6;   // Bardic Inspiration die
+/* an effect whose numbers come from the sheet: Sacred Weapon's Charisma, the Bardic Inspiration die its giver stored (play.fxw v, d6 if unknown), the dice an armed smite spell adds (play.smite) */
+function fxLive(f, p, D) {
+  if (f.atkAb && D && D.m) return Object.assign({}, f, { atkB: Math.max(1, D.m[f.atkAb]) });
+  if (f.id === 'binsp') { const w = (p.fxw || []).find(x => x.id === 'binsp'), d = '1d' + (w && +w.v >= 4 ? +w.v : 6); return Object.assign({}, f, { atk: d, save: d, check: d, spend: 1 }); }
+  if (f.id === 'mweapon') { const w = ((p || {}).fxw || []).find(x => x.id === 'mweapon'), n = w && +w.v >= 1 ? Math.min(3, +w.v) : 1; return Object.assign({}, f, { atkB: n, dmg: '+' + n }); }   // the bonus the caster's slot gave (play.fxw v), +1 when switched on by hand
+  if (f.id === 'smite') return Object.assign({}, f, { dmg: (p.smite || {}).dmg || '' });
+  return f;
+}
+/* a roll that used up an effect (Bardic Inspiration) switches it off, and out of the rest of this batch of rolls */
+function spendFx(ch, owner, r, M) { for (const id of r.used || []) { if (M) M.defs = M.defs.filter(f => f.id !== id); if (canEditChar(owner)) fxOff(ch, id); } }
+/* Great Weapon Fighting applies to a melee weapon held in two hands: a two-handed weapon, or the 2H button of a versatile one */
+const gwMode = (ch, a, g) => a && a.gwf && g !== 'off' && (g === 'two' || /two-handed/i.test(a.props || '')) ? (ch.ruleset === '2024' ? 'low3' : 'rr') : '';
 function fxMods(ch, D) {
   const p = ch.play || {};
   const M = { defs: [], ac: 0, advAtk: false, disAtk: false, disCheck: false, disSave: false, disDex: false, failSD: false, flat: 0, why: [] };
   const on = new Set(p.fx || []);
-  for (const f of fxAvailable(ch, D)) { if (!on.has(f.id)) continue; M.defs.push(f.atkAb && D && D.m ? Object.assign({}, f, { atkB: Math.max(1, D.m[f.atkAb]) }) : f); M.ac += +f.ac || 0; }
+  for (const f of fxAvailable(ch, D)) { if (!on.has(f.id)) continue; M.defs.push(fxLive(f, p, D)); M.ac += +f.ac || 0; }
   for (const c of p.cond || []) { const e = COND_FX[c]; if (!e) continue; if (e.disAtk) M.disAtk = true; if (e.disCheck) M.disCheck = true; if (e.advAtk) M.advAtk = true; if (e.disDex) M.disDex = true; if (e.disSave) M.disSave = true; if (e.failSD) M.failSD = true; M.why.push(c); }
   if (D && D.encHeavy) { M.disHeavy = true; M.why.push('Heavily encumbered'); }
   const ex = +p.exh || 0;
   if (ex) { if (ch.ruleset === '2024') M.flat -= 2 * ex; else { M.disCheck = true; if (ex >= 3) { M.disAtk = true; M.disSave = true; } } M.why.push('Exhaustion ' + ex); }
   return M;
 }
-const fxApplies = (f, a) => !(f.strMelee && !(a && a.melee && a.ab === 'str')) && !(f.weaponOnly && !(a && (a.weapon || (a.spell && (f.spells || (f.spells24 && a.rs24)))))) && !(f.meleeOnly && !(a && a.melee && !a.spell));   // a.spell: a spell attack (Hex hits with any attack, 2024 Hunter's Mark too)
+const fxApplies = (f, a) => !(f.strMelee && !(a && a.melee && a.ab === 'str')) && !(f.weaponOnly && !(a && (a.weapon || (a.spell && (f.spells || (f.spells24 && a.rs24)))))) && !(f.meleeOnly && !(a && a.melee && !a.spell)) && !(f.nomag && a && a.mag);   // a.spell: a spell attack (Hex hits with any attack, 2024 Hunter's Mark too)
 function infoVal(D, label) { const r = (D.info || []).find(x => x[0] === label); return r ? r[1] : null; }
 /* extra damage dice the active effects add to this attack */
 function fxDamage(M, a, D) {
@@ -2544,7 +2582,7 @@ function d20Roll(o) {
   const b = (+o.bonus || 0) + (M && t !== 'death' ? M.flat : 0) + (M && t === 'atk' ? M.defs.reduce((s, f) => s + (f.atkB && fxApplies(f, o.a) ? f.atkB : 0), 0) : 0);   // atkB: Sacred Weapon
   const r = rollExpr(joinExpr('1d20' + (b ? (b > 0 ? '+' : '-') + Math.abs(b) : ''), dice), mode);
   if (t === 'save' && M && M.failSD && (o.ab === 'str' || o.ab === 'dex')) return { total: 0, nat: null, detail: 'fails automatically (' + M.why.filter(c => COND_FX[c] && COND_FX[c].failSD).join(', ') + ')', crit: false, fail: true, mode: 'normal', auto: true };
-  return { total: r.total, nat: r.nat, detail: r.detail, crit: r.nat != null && r.nat >= (t === 'atk' ? (o.critAt || 20) : 20), fail: r.nat === 1, mode };
+  return { total: r.total, nat: r.nat, detail: r.detail, crit: r.nat != null && r.nat >= (t === 'atk' ? (o.critAt || 20) : 20), fail: r.nat === 1, mode, used: M && t !== 'death' ? M.defs.filter(f => f.spend && f[t]).map(f => f.id) : [] };
 }
 function scaleCantrip(dmg, lvl) {
   const m = String(dmg).match(/^(\d+)d(\d+)(.*)$/);
@@ -2562,6 +2600,7 @@ function addDice(base, inc, n) {
    fx = FX_LIB id switched on for the target; to = allies (chosen creatures, you if none), self, or foes (a failed save, or the chosen creatures, gets it);
    only = nothing else happens (no save, damage or healing roll: the data's dice are part of the effect, e.g. Hex's 1d6 rides on hits); r = rounds a fight row keeps it;
    cond/rep/then/wake = the condition a failed save applies, the repeat save at the end of each of its turns, a second stage, "ends when damaged"; st = ends when the caster's next turn starts */
+const mwBonus = (rs, lvl) => lvl >= 6 ? 3 : lvl >= (rs === '2024' ? 3 : 4) ? 2 : 1;   // Magic Weapon by slot level (2014: 4th and 6th; 2024: 3rd and 6th)
 const SPELL_EFFECTS = {
   bless: { fx: 'bless', to: 'allies', only: 1, r: 10 },
   bane: { fx: 'bane', to: 'foes', r: 10 },
@@ -2576,6 +2615,9 @@ const SPELL_EFFECTS = {
   'hunters-mark': { fx: 'mark', to: 'self', only: 1 },
   hex: { fx: 'hex', to: 'self', only: 1 },
   'divine-favor': { fx: 'favor', to: 'self', only: 1, r: 10 },
+  'magic-weapon': { fx: 'mweapon', to: 'allies', only: 1, r: 99, mw: 1 },   // touch: one creature; r 99 is the longest a fight row keeps it (the hour is 600 rounds)
+  // smite spells arm the 'smite' switch instead of rolling (Divine Smite is cast after the hit, so it is not here); spellMath still works out their dice
+  ...Object.fromEntries(['searing-smite', 'thunderous-smite', 'wrathful-smite', 'branding-smite', 'blinding-smite', 'staggering-smite', 'banishing-smite', 'shining-smite', 'ensnaring-strike'].map(k => [k, { fx: 'smite', to: 'self', only: 1, smite: 1 }])),
   'faerie-fire': { fx: 'faerie', to: 'foes', r: 10, adv: 1 },
   'hold-person': { cond: 'Paralyzed', to: 'foes', r: 10, rep: 1 },
   entangle: { cond: 'Restrained', to: 'foes', r: 10 },
@@ -2584,6 +2626,12 @@ const SPELL_EFFECTS = {
   command: { to: 'foes', r: 1, note: 'follows the command on its next turn (Approach, Drop, Flee, Grovel or Halt)' },
 };
 const spellEff = (s, rs) => { const k = slug(s.name); return SPELL_EFFECTS[k + '@' + rs] || SPELL_EFFECTS[k] || null; };
+/* damage the SRD text states but the data lacks (or mis-types), by spell slug; the text parser is not widened for these (it misfires on Geas, Earthquake, Prismatic Wall) */
+const SPELL_DMG = {
+  disintegrate: { dmg: '10d6+40', inc: '3d6', dt: 'Force', save: 'dex', half: false },
+  'finger-of-death': { dmg: '7d8+30', dt: 'Necrotic', save: 'con', half: true },
+  'spirit-guardians': { dmg: '3d8', inc: '1d8', pick: ['Radiant', 'Necrotic'], save: 'wis', half: true },
+};
 /* what a spell does at a given slot: damage, healing, save and whether a save halves */
 function spellMath(s, slot, lvl, mod, rs) {
   const base = s.d || '', desc = base + ' ' + (s.hl || '');
@@ -2592,7 +2640,7 @@ function spellMath(s, slot, lvl, mod, rs) {
   const at = slot || s.lvl, up = Math.max(0, at - s.lvl);
   const inc = re => { const m = desc.match(re); return m ? m[1] : ''; };
   const se = spellEff(s, rs);
-  if (se && se.only) { o.save = ''; o.half = false; if (se.pool) o.pool = addDice('5d8', '2d8', up); return o; }   // Haste is no Dexterity save, Hex deals nothing on the cast, Sleep (2014) is a pool of hit points
+  if (se && se.only) { o.save = ''; o.half = false; if (se.pool) o.pool = addDice('5d8', '2d8', up); if (!se.smite) return o; }   // Haste is no Dexterity save, Hex deals nothing on the cast, Sleep (2014) is a pool of hit points
   if (s.lvl === 0) { if (s.dmg) o.dmg = scaleCantrip(s.dmg, lvl); }
   else if (s.dmgAt && s.dmgAt[at]) o.dmg = s.dmgAt[at];
   else if (s.dmg) o.dmg = addDice(s.dmg, inc(/damage(?: \([^)]*\))? increases by (\d+d\d+)/i), up);
@@ -2607,6 +2655,8 @@ function spellMath(s, slot, lvl, mod, rs) {
       if (m[3]) o.pick = Array.from(new Set((base.match(/\b(?:acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)\b/gi) || []).map(x => x[0].toUpperCase() + x.slice(1).toLowerCase())));
     }
   }
+  const ov = SPELL_DMG[slug(s.name)];
+  if (ov) { o.dmg = addDice(ov.dmg, ov.inc, up); o.dt = ov.pick ? '' : ov.dt; o.pick = ov.pick || null; o.save = ov.save; o.half = ov.half; }
   if (o.dmg) o.dmg = o.dmg.replace(/\+MOD/i, mod ? (mod > 0 ? '+' : '-') + Math.abs(mod) : '');   // 2014 Spiritual Weapon carries "+MOD" in its table
   let heal = s.healAt ? (s.healAt[at] || s.healAt[Object.keys(s.healAt)[0]]) : '';
   if (!heal && !s.dmg) { const m = base.match(/regains?[^.]*?(\d+d\d+)([^.]*modifier)?/i); if (m) heal = addDice(m[1], inc(/healing increases by (\d+d\d+)/i), up) + (m[2] ? '+MOD' : ''); }
@@ -6222,7 +6272,7 @@ function setInitFor(cid, total) {
 }
 function resolveAtk(m) {
   const t = findTarget(m.tgt); if (!t) return;
-  const ac = t.kind === 'mon' ? t.c.ac : derive(t.x.ch).ac;
+  const ac = t.kind === 'mon' ? (t.c.ac == null || t.c.ac === '' ? t.c.ac : +t.c.ac + monFx(t.c).ac) : derive(t.x.ch).ac;   // a monster's Shield of Faith or Shield counts
   if (ac == null || ac === '') { (S.pendingAtk = S.pendingAtk || []).push(m); return; }
   settleAtk(m, t, m.crit || (!m.fail && m.total >= +ac));
 }
@@ -6675,7 +6725,7 @@ Object.assign(ACT, {
     const q = S.reqs[el.dataset.rid]; if (!q) return; const [owner, cid] = el.dataset.key.split('|');
     const x = findChar(cid, owner); if (!x) return; const D = derive(x.ch), M = fxMods(x.ch, D);
     const bonus = q.t === 'save' ? D.save[q.ab] : q.t === 'skill' ? D.skill[q.skill] : D.m[q.ab] + D.chk;
-    const r = d20Roll({ M, bonus, type: q.t === 'save' ? 'save' : 'check', ab: q.ab });
+    const r = d20Roll({ M, bonus, type: q.t === 'save' ? 'save' : 'check', ab: q.ab }); spendFx(x.ch, x.owner, r, M);
     sendMsg({ kind: 'roll', ref: q.rid, key: el.dataset.key, who: x.ch.name, label: q.label.replace(/^an? /, ''), total: r.total, nat: r.nat, detail: r.detail, crit: r.crit, fail: r.fail });
   },
   reqskip(el) { (S.reqDone = S.reqDone || {})[el.dataset.rid + el.dataset.key] = 1; queueRender(); },
@@ -6771,6 +6821,7 @@ function ritualOk(ch, D, cid) {
   return names.some(n => typeof n === 'string' && given.test(n));
 }
 function slotOptions(ch, D, s, cid) {
+  if (!s.lvl) return [{ k: '', l: 0, label: 'Cantrip', left: null }];
   const p = ch.play, out = [];
   if (cid && /^g:/.test(cid)) { const r = D.res.find(z => z.key === cid + ':' + s.id); const gx = r && grantByRes(D, r.key); const left = r ? r.max - (+(p.res || {})[r.key] || 0) : 0; if (r && left > 0) out.push({ k: 'res:' + r.key, l: (gx && gx.x.at) || s.lvl, label: 'Free cast (' + gx.g.name + ')', left }); }
   for (let l = s.lvl; l <= 9; l++) { const left = (D.slots[l - 1] || 0) - (+(p.slots || {})[l] || 0); if (left > 0) out.push({ k: String(l), l, label: ORD(l) + ' level', left }); }
@@ -6806,9 +6857,15 @@ function castNow(e, s, c, key, tgts, opts) {
   const others = tgts.filter(id => id !== 'self' && all.some(t => t.id === id));
   const aim = i => others.length ? others[i % others.length] : '';   // pieces go round the chosen targets
   const se = spellEff(s, ch.ruleset), me = 'pc|' + e.owner + '|' + ch.id;
-  const eff = se && JSON.parse(JSON.stringify({ n: s.name, r: se.r, src: s.name, by: ch.id, fx: se.fx, cond: se.cond, adv: se.adv, st: se.st, wake: se.wake, th: se.then, temp: se.temp, v: se.temp ? D.m[c.ab] : 0, note: se.note, ab: se.rep || se.then ? m.save : '', dc: c.dc }));
+  const eff = se && JSON.parse(JSON.stringify({ n: s.name, r: se.r, src: s.name, by: ch.id, fx: se.fx, cond: se.cond, adv: se.adv, st: se.st, wake: se.wake, th: se.then, temp: se.temp, v: se.temp ? D.m[c.ab] : se.mw ? mwBonus(ch.ruleset, slotLvl) : 0, note: se.note, ab: se.rep || se.then ? m.save : '', dc: c.dc }));
+  if (se && se.smite) {   // Searing Smite and the like: nothing rolls now; the dice ride on the next weapon hit (the 'smite' switch drops itself after a hit)
+    const dd = m.dmg || ((s.d || '').match(/extra (\d+d\d+)/i) || [])[1] || '', xt = dt || ((s.d || '').match(/extra \d+d\d+ (\w+) damage/i) || [])[1] || '';
+    if (canEditChar(e.owner)) { fxOn(ch, { fx: 'smite', src: s.name, by: ch.id }); savePlay(ch, { smite: { n: s.name, dmg: dd, dt: xt } }); }
+    sendMsg({ kind: 'note', text: `${who} casts ${label}${dd ? `: the next weapon hit that lands deals an extra ${dd}${xt ? ' ' + xt : ''} damage` : ''}.`, priv });
+    return;
+  }
   if (se && se.only) {   // Bless, Haste, Hex, Sleep (2014)...: the effect is the whole spell
-    const ids = se.to === 'self' ? [me] : others.concat(tgts.includes('self') ? [me] : []); if (!ids.length) ids.push(me);
+    const ids = se.to === 'self' ? [me] : others.concat(tgts.includes('self') ? [me] : []); if (!ids.length) ids.push(me); if (se.mw) ids.length = 1;
     if (se.pool) {
       const dr = rollExpr(m.pool), pool = Math.max(0, dr.total);
       if (others.length) sendMsg({ kind: 'turn', act: 'sleep', tgts: others, pool, label, eff: Object.assign({}, eff, { cond: 'Unconscious', r: 10, wake: 1 }), who, text: `${who} casts ${label}: ${dr.detail} = ${pool} hit points of creatures.`, priv });
@@ -6820,7 +6877,7 @@ function castNow(e, s, c, key, tgts, opts) {
     // Scorching Ray and Eldritch Blast: a separate attack and damage roll for every ray or beam
     for (let i = 0; i < (m.n > 1 ? m.n : 1); i++) {
       const sa = { weapon: false, spell: true, rs24: ch.ruleset === '2024', melee: s.atk === 'melee' }, base = m.n > 1 ? pieceDmg(m, i) : m.dmg, expr = base ? joinExpr(base, fxDamage(M, sa, D)) : '';
-      const r = d20Roll({ M, a: sa, bonus: c.atk, type: 'atk' });
+      const r = d20Roll({ M, a: sa, bonus: c.atk, type: 'atk' }); spendFx(ch, e.owner, r, M);
       const dr = expr ? rollExpr(r.crit ? critExpr(expr) : expr) : { total: 0, detail: '' };
       const tgt = m.n > 1 ? aim(i) : others[0] || '';
       sendMsg({ kind: tgt ? 'atk' : 'roll', rid: uid('a'), who, label: label + (m.n > 1 ? ` (${m.noun} ${i + 1} of ${m.n})` : '') + modeTag(r), total: r.total, nat: r.nat, detail: r.detail, crit: r.crit, fail: r.fail, dmg: Math.max(0, dr.total), dmgDetail: dr.detail, dt, tgt, tgtName: names([tgt]), cid: ch.id, owner: e.owner, priv });
@@ -6855,7 +6912,7 @@ MODALS.cast = () => {
   if (!opts.some(o => o.k === m.slot)) m.slot = opts.length ? opts[0].k : '';
   const cur = opts.find(o => o.k === m.slot), math = spellMathFor(ch, D, s, cur ? cur.l : s.lvl, c);
   const se = spellEff(s, ch.ruleset), ally = !!(se && se.to === 'allies');
-  const all0 = targetsFor(ch), needs = s.atk || math.save || math.dmg || math.heal || ally || (se && se.pool);
+  const all0 = targetsFor(ch), needs = !(se && se.smite) && (s.atk || math.save || math.dmg || math.heal || ally || (se && se.pool));
   const all = math.heal || ally ? all0 : all0.filter(t => t.k === 'mon').concat(all0.filter(t => t.k !== 'mon'));   // a hostile spell lists monsters first (nobody is ticked for you)
   const tg = m.tg || (m.tg = {});
   const pick = math.pick ? `<label class="field"><span class="lbl">Damage type</span><select data-act="castdt">${math.pick.map(t => opt(t, t, m.dt === t)).join('')}</select></label>` : '';
@@ -6896,7 +6953,7 @@ Object.assign(ACT, {
     const kind = el.dataset.kind || 'check';
     const lab = String(el.dataset.label || ''), abk = kind === 'save' ? ABIL.find(a => lab.startsWith(ABN[a])) : kind === 'check' ? (ABIL.find(a => lab === ABN[a] + ' check') || (SKILLS.find(s => s[1] === lab) || [])[2]) : null;
     const surprised = kind === 'init' && ch.ruleset === '2024' && ((S.init || {}).list || []).some(c => c.kind === 'pc' && c.cid === ch.id && c.surp);   // 2024: surprised means disadvantage on initiative
-    const r = d20Roll({ M, bonus: +el.dataset.b || 0, type: kind === 'save' ? 'save' : kind === 'death' ? 'death' : 'check', ab: abk, dis: surprised });
+    const r = d20Roll({ M, bonus: +el.dataset.b || 0, type: kind === 'save' ? 'save' : kind === 'death' ? 'death' : 'check', ab: abk, dis: surprised }); spendFx(ch, e.owner, r, M);
     sendMsg({ kind: kind === 'init' ? 'init' : 'roll', who: ch.name, label: el.dataset.label + modeTag(r), total: r.total, nat: r.nat, detail: r.detail, crit: r.crit, fail: r.fail, cid: ch.id, owner: e.owner, priv: privOn() });
     if (kind === 'death' && canEditChar(e.owner)) {
       if (r.nat === 20) { play(ch, { hp: 1, ds: [0, 0], cond: (ch.play.cond || []).filter(c => c !== 'Unconscious') }, 'death save'); return; }
@@ -6909,9 +6966,9 @@ Object.assign(ACT, {
     const e = E(); if (!e) return; const ch = e.ch, D = getD(ch), M = fxMods(ch, D), a = D.attacks[+el.dataset.i]; if (!a) return;
     const g = el.dataset.g || '', am = ammoFor(ch, a);
     if (am && !am.none && !(+am.it.q) && !ch.free) { toastMsg(`Out of ${am.d.name.toLowerCase()}. Add more under Build → Equipment.`); return; }
-    const r = d20Roll({ M, a, bonus: a.atk, type: 'atk', critAt: critAt(D), vex: !!(ch.play.vex && UI.tgt && ch.play.vex === UI.tgt) || advVs(UI.tgt) });
+    const r = d20Roll({ M, a, bonus: a.atk, type: 'atk', critAt: critAt(D), vex: !!(ch.play.vex && UI.tgt && ch.play.vex === UI.tgt) || advVs(UI.tgt) }); spendFx(ch, e.owner, r, M);
     let expr = joinExpr(g === 'two' ? a.two : g === 'off' ? a.off : a.dmg, fxDamage(M, a, D)); if (r.crit) expr = critExpr(expr);
-    const dr = rollExpr(expr), all = targetsFor(ch), t = all.find(x => x.id === UI.tgt), rid = uid('a');
+    const dr = rollExpr(expr, '', gwMode(ch, a, g)), all = targetsFor(ch), t = all.find(x => x.id === UI.tgt), rid = uid('a');
     const once = M.defs.filter(f => f.once && fxApplies(f, a)).map(f => f.id);
     if (once.length && canEditChar(e.owner)) { if (t) PENDING[rid] = { cid: ch.id, owner: e.owner, once }; else savePlay(ch, { fx: (ch.play.fx || []).filter(id => !once.includes(id)) }); }
     if (t && a.mastery === 'Vex' && canEditChar(e.owner)) PENDING[rid] = Object.assign(PENDING[rid] || { cid: ch.id, owner: e.owner, once: [] }, { vex: t.id });
@@ -6922,7 +6979,7 @@ Object.assign(ACT, {
   },
   dmgroll(el) {
     const e = E(); if (!e) return; const ch = e.ch, D = getD(ch), a = D.attacks[+el.dataset.i];
-    const dr = rollExpr(joinExpr(el.dataset.x, a ? fxDamage(fxMods(ch, D), a, D) : []));
+    const dr = rollExpr(joinExpr(el.dataset.x, a ? fxDamage(fxMods(ch, D), a, D) : []), '', gwMode(ch, a, el.dataset.g));
     sendMsg({ kind: 'roll', who: ch.name, label: el.dataset.label, total: Math.max(0, dr.total), detail: dr.detail + (a && a.dt ? ' ' + a.dt : ''), priv: privOn() });
   },
   tgt(el) { UI.tgt = el.value; queueRender(); },
@@ -6946,7 +7003,7 @@ Object.assign(ACT, {
   used(el) { const ch = C(); const u = Object.assign({ a: 0, b: 0, r: 0 }, ch.play.used || {}); u[el.dataset.k] = u[el.dataset.k] ? 0 : 1; play(ch, { used: u }); },
   concroll(el) {
     const e = el && el.dataset && el.dataset.cid ? findChar(el.dataset.cid, el.dataset.owner) : E(), ch = e.ch, D = getD(ch), dc = +ch.play.concDC || 10;
-    const r = d20Roll({ M: fxMods(ch, D), bonus: D.save.con, type: 'save', ab: 'con' }); const pass = r.total >= dc;
+    const M = fxMods(ch, D), r = d20Roll({ M, bonus: D.save.con, type: 'save', ab: 'con' }); spendFx(ch, e.owner, r, M); const pass = r.total >= dc;
     sendMsg({ kind: 'roll', who: ch.name, label: `Concentration save (DC ${dc})` + modeTag(r), total: r.total, nat: r.nat, detail: r.detail + (pass ? ' · held' : ' · lost ' + (ch.play.conc || 'concentration')), crit: r.crit, fail: r.fail, priv: privOn() });
     const left = (+ch.play.concN || 1) - 1;
     play(ch, pass ? (left > 0 ? { concN: left } : { concDC: 0, concN: 0 }) : { concDC: 0, concN: 0, conc: '' });
@@ -6954,7 +7011,7 @@ Object.assign(ACT, {
   concskip() { play(C(), { concDC: 0, concN: 0 }); },
   cast(el) {
     const e = E(); if (!e) return; const ch = e.ch, D = getD(ch), s = look(ch, 'spells', el.dataset.v); if (!s) return;
-    if (s.lvl === 0) {
+    if (s.lvl === 0 && !spellMathFor(ch, D, s, 0, casterFor(ch, D, el.dataset.c)).pick) {   // a cantrip that asks for a damage type (Sorcerous Burst) opens the window
       const se = spellEff(s, ch.ruleset), pc = /^pc\|/.test(UI.tgt || '') || ((S.init || {}).list || []).some(c => c.id === UI.tgt && c.kind === 'pc');
       castNow(e, s, casterFor(ch, D, el.dataset.c), '', UI.tgt && (pc || !(se && se.to === 'allies')) ? [UI.tgt] : []);   // Guidance and Resistance go to a character (you, with none picked), never to a monster picked as the attack target
       return;
@@ -6965,7 +7022,7 @@ Object.assign(ACT, {
   castdt(el) { UI.modal.dt = el.value; },
   casttg(el) { const tg = UI.modal.tg = UI.modal.tg || {}; if (el.checked) tg[el.dataset.v] = 1; else delete tg[el.dataset.v]; },
   castgo() {
-    const m = UI.modal, e = E(); if (!e || !m.slot) return; const ch = e.ch, D = getD(ch), s = look(ch, 'spells', m.sid); if (!s) return;
+    const m = UI.modal, e = E(); if (!e) return; const ch = e.ch, D = getD(ch), s = look(ch, 'spells', m.sid); if (!s || (s.lvl && !m.slot)) return;
     const single = $('#f-ctgt'); const tgts = single ? (single.value ? [single.value] : []) : Object.keys(m.tg || {});
     const pickDt = $('select[data-act="castdt"]');
     closeModal(); castNow(e, s, casterFor(ch, D, m.cid), m.slot, tgts, { dt: pickDt ? pickDt.value : '' });
@@ -10581,8 +10638,8 @@ Object.assign(ACT, {
       spendRes(ch, r, 5); closeModal(); sendMsg({ kind: 'note', text: `${who} uses Lay on Hands on ${tg.name}: ${b.note}`, priv });
     } else if (b.give) {
       if (left < 1 && !ch.free) { toastMsg('No Bardic Inspiration left.'); return; }
-      const die = infoVal(D, 'Inspiration die') || r.note || 'd6'; spendRes(ch, r, 1); closeModal();
-      sendMsg({ kind: 'turn', act: 'speff', tgts: [tid], eff: { n: `Bardic Inspiration (${die})`, fx: 'binsp', r: 99, src: 'Bardic Inspiration', by: ch.id }, who, text: `${who} gives ${tg.name} a Bardic Inspiration die (${die}).`, priv });
+      const die = infoVal(D, 'Inspiration die') || r.note || 'd' + bardDie(((D.cls || []).find(x => x.def.id === 'bard') || { c: { lvl: 1 } }).c.lvl); spendRes(ch, r, 1); closeModal();
+      sendMsg({ kind: 'turn', act: 'speff', tgts: [tid], eff: { n: `Bardic Inspiration (${die})`, fx: 'binsp', r: 99, src: 'Bardic Inspiration', by: ch.id, v: +(String(die).match(/d(\d+)/i) || [])[1] || 6 }, who, text: `${who} gives ${tg.name} a Bardic Inspiration die (${die}).`, priv });
     }
   },
   /* Divine Smite: a button for after a melee weapon hit (2014 feature; 2024 the Divine Smite spell, Bonus Action) */
@@ -10609,7 +10666,7 @@ const SMITE = { id: 'divine-smite', name: 'Divine Smite', lvl: 1 };
 /* 2d8, +1d8 per slot level above 1st (2014 stops at 5d8), +1d8 against an undead or a fiend; a critical hit doubles the dice */
 const smiteDice = (rs, lvl, vs, crit) => ((rs === '2014' ? Math.min(5, 1 + lvl) : 1 + lvl) + (vs ? 1 : 0)) * (crit ? 2 : 1);
 MODALS.smite = () => {
-  const m = UI.modal, e = E(); if (!e) return ''; const ch = e.ch, D = getD(ch), opts = slotOptions(ch, D, SMITE, 'paladin').filter(o => o.k !== 'ritual');
+  const m = UI.modal, e = E(); if (!e) return ''; const ch = e.ch, D = getD(ch), opts = slotOptions(ch, D, SMITE, 'g:psmite').filter(o => o.k !== 'ritual');   // g:psmite adds the free cast from Paladin's Smite
   if (!opts.some(o => o.k === m.slot)) m.slot = opts.length ? opts[0].k : '';
   const cur = opts.find(o => o.k === m.slot), all = targetsFor(ch), t0 = UI.tgt && findTarget(UI.tgt), vs = !!(t0 && t0.def && /^(undead|fiend)/i.test(t0.def.type || ''));
   return `<div class="modal" role="dialog" aria-modal="true" aria-label="Divine Smite"><div class="row"><h2>Divine Smite</h2><span class="spacer"></span><button class="btn ghost" data-act="closemodal" aria-label="Close">${svgIcon('x', 16)}</button></div>
