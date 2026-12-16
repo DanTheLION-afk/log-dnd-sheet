@@ -66,6 +66,6 @@ self.addEventListener('fetch', e => {
   let url; try { url = new URL(req.url); } catch (err) { return; }
   const bare = url.origin + url.pathname;
   if (bare === PAGE || bare === DIR) e.respondWith(page());
-  else if (SHELL.includes(bare)) e.respondWith(fresh(bare));
+  else if (SHELL.includes(bare) || bare.startsWith(DIR + 'tiles/')) e.respondWith(fresh(bare));
   else if (LIBS.includes(req.url) || FONT_HOSTS.includes(url.hostname)) e.respondWith(kept(req.url, req));
 });
