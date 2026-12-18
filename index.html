@@ -6108,6 +6108,7 @@ function onChange(ev) {
   }
   if (el.id === 'f-files' || el.id === 'f-folder') readImportFiles(el.files);
   if (el.id === 'f-mapfile' && el.files && el.files[0]) { mapUpload(el.files[0]); el.value = ''; }
+  if (el.id === 'f-edimp' && el.files && el.files[0]) { edImport(el.files[0]); el.value = ''; }
   if (el.id === 'f-mapicon' && el.files && el.files[0]) { mapIconUpload(el.files[0]); el.value = ''; }
   if (el.id === 'f-pic' && el.files && el.files[0]) { picUpload(el.files[0]); el.value = ''; }
   if (el.id === 'f-hoimg') { UI.hoFile = el.files && el.files[0] || null; queueRender(); }
@@ -8055,6 +8056,7 @@ const TLG = {
   'Ash': ['9c9894', '5a5754', 'speck', 1], 'Cracked Earth': ['c3a98a', '7a6446', 'crack', 1], 'Volcanic Rock': ['5f5a58', '26211f', 'crack', 1], 'Badlands': ['c98e60', '84502e', 'speck', 1],
   'Leaf Litter': ['b08a4e', '6a4f26', 'leaf', 1], 'Pine Needles': ['8c7a52', '564a2e', 'speck', 1], 'Rubble': ['a49c90', '615b52', 'dot', 1], 'Plowed Field': ['a98a5c', '6b5330', 'row', 2], 'Wheat Field': ['d7bf6a', '8a7430', 'row', 2],
   'Chasm': ['332f33', '15110f', 'crack', 3], 'Quicksand': ['cdb57c', '8a7440', 'speck', 3], 'Tar Pit': ['2d2a2b', '14100f', '', 3],
+  'Hell Ground': ['a5402f', '5e1a12', 'crack', 1], 'Abyss Ground': ['f6f5f2', '9e998f', 'speck', 1], 'Void Ground': ['0c0b0e', '6a6676', 'speck', 1],
 };
 /* liquids are one shape per family, with a beach, four depth tones, thin rings along the shore and a dark outline: [beach, beach line, [tones, shore to deep], rings, outline] */
 const TLF = {
@@ -8074,7 +8076,7 @@ const TLWS = {
 const TLDR = { 'Wooden Door': ['8a5a30', 'door'], 'Iron Door': ['5d636b', 'door'], 'Open Door': ['8a5a30', 'open'], 'Double Doors': ['8a5a30', 'double'], 'Portcullis': ['4a4a4e', 'bars'], 'Archway': ['3a2a1c', 'arch'], 'Secret Door': ['8a5a30', 'secret'], 'Window': ['a9cfe0', 'window'] };
 /* Where each picture lies on the sheets, written by design/tiles/pack.py between the two marks: sheet -> { w: 3, n: 'Name,Name' } for patterns (3 a row, w squares wide),
    { px, n: 'Name:size:height,...' } for pieces (5 a row, px pixels a piece; height 0 = flat, casts no shadow). A tile's place in its list is its place on the sheet. */
-const TLA = /*art*/{"f1":{"w":3,"n":"Flagstone,Stone Bricks,Cobblestone,Wood Planks,Parquet,Marble Tiles,Terracotta Tiles,Red Carpet,Straw"},"f2":{"w":3,"n":"Metal Grate,Obsidian Floor,Star Floor,Gilded Marble,Hell Stone,Bone Floor,Abyss Flesh,Void,Shattered Void"},"e1":{"w":3,"n":"Fire,Embers,Lightning,Poison Gas,Acid,Frost,Mist,Smoke,Necrotic"},"e2":{"w":3,"n":"Blood,Spiderwebs,Gale,Flood,Entangling Vines,Grease,Sandstorm,Rain,Blizzard"},"p1":{"px":128,"n":"Bush:1:0.28,Berry Bush:1:0.28,Flowering Bush:1:0.28,Bramble:1:0.16,Fern:1:0.2,Reeds:1:0.2,Wildflowers:1:0.12,Mushrooms:1:0.2,Cactus:1:0.32,Stump:1:0.24,Fallen Log:1:0.24,Lily Pads:1:0,Ivy:1:0.08,Boulder:1:0.32,Rock Pile:1:0.28,Stalagmites:1:0.48,Crystals:1:0.4,Gold Ore:1:0.32,Cave Fungus:1:0.24,Ruined Wall:1:0.28,Palisade:1:0.48,Spike Wall:1:0.32,Iron Bars:1:0.4,Battlement:1:0.56,Wooden Fence:1:0.24"},"p2":{"px":128,"n":"Iron Fence:1:0.28,Barricade:1:0.28,Hay Wall:1:0.32,Wooden Door:1:0,Open Door:1:0,Iron Door:1:0,Double Doors:1:0,Portcullis:1:0,Archway:1:0,Secret Door:1:0,Window:1:0,Trapdoor:1:0,Stairs Down:1:0,Stairs Up:1:0,Ladder:1:0.2,Wooden Bridge:1:0.28,Stone Bridge:1:0.28,Rope Bridge:1:0.28,Pier:1:0.28,Chest:1:0.24,Open Chest:1:0.24,Barrel:1:0.32,Crate:1:0.32,Table:1:0.28,Chair:1:0.24"},"p3":{"px":128,"n":"Bed:1:0.24,Bookshelf:1:0.48,Altar:1:0.32,Statue:1:0.56,Pillar:1:0.64,Fountain:1:0.28,Well:1:0.32,Campfire:1:0.16,Brazier:1:0.32,Candles:1:0.16,Skeleton:1:0.08,Bone Pile:1:0.12,Cauldron:1:0.28,Anvil:1:0.24,Throne:1:0.4,Sarcophagus:1:0.28,Gravestone:1:0.2,Cage:1:0.32,Spike Trap:1:0,Bear Trap:1:0.08,Pressure Plate:1:0,Treasure Pile:1:0.2,Signpost:1:0.4,Holy Light:1:0,Arcane Circle:1:0"},"p4":{"px":128,"n":"Healing:1:0,Curse:1:0,Sundial:1:0.2,Moon Altar:1:0.24,Tentacles:1:0.2,Eye Cluster:1:0.16,Void Crystal:1:0.4,Soul Cage:1:0.32,Rose Bush:1:0.28,Sunflowers:1:0.24,Fairy Ring:1:0.12,Red Banner:1:0,Blue Banner:1:0,Knight Statue:1:0.64,Weapon Rack:1:0.28,Armour Stand:1:0.4,Harp:1:0.32,Bench:1:0.2,Stool:1:0.2,Bar Counter:1:0.32,Keg:1:0.32,Stove:1:0.32,Sacks:1:0.24,Bottles:1:0.2,Stacked Crates:1:0.36"},"p5":{"px":128,"n":"Flower Pot:1:0.28,Notice Board:1:0.4,Street Lamp:1:0.16,Water Trough:1:0.24,Spell Book:1:0.12,Crystal Ball:1:0.28,Rune Stone:1:0.48,Telescope:1.1:0.4,Dragon Eggs:1:0.2"},"b1":{"px":256,"n":"Oak:1.6:0.56,Maple:1.6:0.56,Apple Tree:1.6:0.56,Birch:1.6:0.56,Willow:1.6:0.56,Pine:1.6:0.64,Snowy Pine:1.6:0.64,Dead Tree:1.6:0.48,Palm:1.6:0.64,Giant Mushroom:1.6:0.64,Round Tower:2:0.88,Tent:1.9:0.56,Wagon:1.9:0.48,Rowboat:2:0.24,Hell Portal:2:0.16,Demon Statue:1.8:0.8,Void Rift:2:0,Blossom Tree:1.8:0.56,Golden Tree:1.8:0.56,Silver Tree:1.8:0.56,Crystal Tree:1.8:0.56,Royal Throne:1.6:0.48,Round Rug:2:0,Chandelier:1.5:0.8,Royal Bed:2:0.32"},"b2":{"px":256,"n":"Dragon Statue:2:0.8,Map Table:1.8:0.32,Round Table:2:0.32,Hearth:1.4:0.4,Market Stall:2:0.64,Hand Cart:1.8:0.4,Potion Table:1.4:0.32,Orrery:2:0.16,Portal:2:0.24,Moonwell:2:0.32"},"h1":{"px":384,"n":"Great Tree:3:1.2,Red Rug:3:0,Blue Rug:3:0,Feast Table:3:0.32,Grand Fountain:3:0.48,Gazebo:3:1.2,Great Circle:3:0,Dragon Bones:3:0.2"}}/*end art*/;
+const TLA = /*art*/{"f1":{"w":3,"n":"Flagstone,Stone Bricks,Cobblestone,Wood Planks,Parquet,Marble Tiles,Terracotta Tiles,Red Carpet,Straw"},"f2":{"w":3,"n":"Metal Grate,Obsidian Floor,Star Floor,Gilded Marble,Hell Stone,Bone Floor,Abyss Floor,Void,Shattered Void"},"e1":{"w":3,"n":"Fire,Embers,Lightning,Poison Gas,Acid,Frost,Mist,Smoke,Necrotic"},"e2":{"w":3,"n":"Blood,Spiderwebs,Gale,Flood,Entangling Vines,Grease,Sandstorm,Rain,Blizzard"},"p1":{"px":128,"n":"Bush:1:0.28,Berry Bush:1:0.28,Flowering Bush:1:0.28,Bramble:1:0.16,Fern:1:0.2,Reeds:1:0.2,Wildflowers:1:0.12,Mushrooms:1:0.2,Cactus:1:0.32,Stump:1:0.24,Fallen Log:1:0.24,Lily Pads:1:0,Ivy:1:0.08,Boulder:1:0.32,Rock Pile:1:0.28,Stalagmites:1:0.48,Crystals:1:0.4,Gold Ore:1:0.32,Cave Fungus:1:0.24,Ruined Wall:1:0.28,Palisade:1:0.48,Spike Wall:1:0.32,Iron Bars:1:0.4,Battlement:1:0.56,Wooden Fence:1:0.24"},"p2":{"px":128,"n":"Iron Fence:1:0.28,Barricade:1:0.28,Hay Wall:1:0.32,Wooden Door:1:0,Open Door:1:0,Iron Door:1:0,Double Doors:1:0,Portcullis:1:0,Archway:1:0,Secret Door:1:0,Window:1:0,Trapdoor:1:0,Stairs Down:1:0,Stairs Up:1:0,Ladder:1:0.2,Wooden Bridge:1:0.28,Stone Bridge:1:0.28,Rope Bridge:1:0.28,Pier:1:0.28,Chest:1:0.24,Open Chest:1:0.24,Barrel:1:0.32,Crate:1:0.32,Table:1:0.28,Chair:1:0.24"},"p3":{"px":128,"n":"Bed:1:0.24,Bookshelf:1:0.48,Altar:1:0.32,Statue:1:0.56,Pillar:1:0.64,Fountain:1:0.28,Well:1:0.32,Campfire:1:0.16,Brazier:1:0.32,Candles:1:0.16,Skeleton:1:0.08,Bone Pile:1:0.12,Cauldron:1:0.28,Anvil:1:0.24,Throne:1:0.4,Sarcophagus:1:0.28,Gravestone:1:0.2,Cage:1:0.32,Spike Trap:1:0,Bear Trap:1:0.08,Pressure Plate:1:0,Treasure Pile:1:0.2,Signpost:1:0.4,Holy Light:1:0,Arcane Circle:1:0"},"p4":{"px":128,"n":"Healing:1:0,Curse:1:0,Sundial:1:0.2,Moon Altar:1:0.24,Tentacles:1:0.2,Eye Cluster:1:0.16,Void Crystal:1:0.4,Soul Cage:1:0.32,Rose Bush:1:0.28,Sunflowers:1:0.24,Fairy Ring:1:0.12,Red Banner:1:0,Blue Banner:1:0,Knight Statue:1:0.64,Weapon Rack:1:0.28,Armour Stand:1:0.4,Harp:1:0.32,Bench:1:0.2,Stool:1:0.2,Bar Counter:1:0.32,Keg:1:0.32,Stove:1:0.32,Sacks:1:0.24,Bottles:1:0.2,Stacked Crates:1:0.36"},"p5":{"px":128,"n":"Flower Pot:1:0.28,Notice Board:1:0.4,Street Lamp:1:0.16,Water Trough:1:0.24,Spell Book:1:0.12,Crystal Ball:1:0.28,Rune Stone:1:0.48,Telescope:1.1:0.4,Dragon Eggs:1:0.2,Shadow Mark:1:0,Void Spire:1:0.56,White Spire:1:0.56,Abyss Maw:1:0,Hell Bush:1:0.28,Dead Forest Bush:1:0.24"},"b1":{"px":256,"n":"Oak:1.6:0.56,Maple:1.6:0.56,Apple Tree:1.6:0.56,Birch:1.6:0.56,Willow:1.6:0.56,Pine:1.6:0.64,Snowy Pine:1.6:0.64,Dead Tree:1.6:0.48,Palm:1.6:0.64,Giant Mushroom:1.6:0.64,Round Tower:2:0.88,Tent:1.9:0.56,Wagon:1.9:0.48,Rowboat:2:0.24,Hell Portal:2:0.16,Demon Statue:1.8:0.8,Void Rift:2:0,Blossom Tree:1.8:0.56,Golden Tree:1.8:0.56,Silver Tree:1.8:0.56,Crystal Tree:1.8:0.56,Royal Throne:1.6:0.48,Round Rug:2:0,Chandelier:1.5:0.8,Royal Bed:2:0.32"},"b2":{"px":256,"n":"Dragon Statue:2:0.8,Map Table:1.8:0.32,Round Table:2:0.32,Hearth:1.4:0.4,Market Stall:2:0.64,Hand Cart:1.8:0.4,Potion Table:1.4:0.32,Orrery:2:0.16,Portal:2:0.24,Moonwell:2:0.32,Hell Tree:1.8:0.56,Dead Forest Tree:1.8:0.56"},"h1":{"px":384,"n":"Great Tree:3:1.2,Red Rug:3:0,Blue Rug:3:0,Feast Table:3:0.32,Grand Fountain:3:0.48,Gazebo:3:1.2,Great Circle:3:0,Dragon Bones:3:0.2"}}/*end art*/;
 /* Map tiles. All the art is drawn in code (design/tiles: pen.py, props.py, floors.py, pack.py), cut into tiles/*.webp and loaded the first time one is needed. Natural ground, water and full-square walls have no picture: they are drawn from the tables above.
    A tile's id is its place in this list and is stored in painted maps: append only, never reorder.
    c kind, n name, l layer (g ground, o objects, z zones); the sheet, place, size sz (squares), px, height h and flat come from TLA by name.
@@ -8120,12 +8122,15 @@ const TLX = (() => {
   add('Zones', 'z', 'Grease', W);
   add('Zones', 'z', 'Difficult Terrain');
   add('Zones', 'z', 'Sandstorm,Rain,Blizzard', W);
-  add('Magic realms', 'g', 'Star Floor,Gilded Marble,Hell Stone,Bone Floor,Abyss Flesh,Void,Shattered Void', W);
+  add('Magic realms', 'g', 'Star Floor,Gilded Marble,Hell Stone,Bone Floor,Abyss Floor,Void,Shattered Void', W);
   add('Magic realms', 'o', 'Sundial,Moon Altar,Hell Portal,Demon Statue,Tentacles,Eye Cluster,Void Rift,Void Crystal,Soul Cage');
   add('Vegetation', 'o', 'Great Tree,Blossom Tree,Golden Tree,Silver Tree,Crystal Tree,Rose Bush,Sunflowers,Fairy Ring,Flower Pot');
   add('Palace', 'o', 'Royal Throne,Red Banner,Blue Banner,Red Rug,Blue Rug,Round Rug,Chandelier,Feast Table,Royal Bed,Knight Statue,Dragon Statue,Weapon Rack,Armour Stand,Map Table,Harp,Grand Fountain,Gazebo');
   add('Tavern & market', 'o', 'Round Table,Bench,Stool,Bar Counter,Keg,Hearth,Stove,Sacks,Bottles,Market Stall,Hand Cart,Stacked Crates,Notice Board,Street Lamp,Water Trough');
   add('Magic', 'o', 'Spell Book,Crystal Ball,Potion Table,Rune Stone,Telescope,Orrery,Portal,Great Circle,Moonwell,Dragon Eggs,Dragon Bones');
+  add('Terrain', 'g', 'Hell Ground,Abyss Ground,Void Ground', W);
+  add('Magic realms', 'o', 'Shadow Mark,Void Spire,White Spire,Abyss Maw');
+  add('Vegetation', 'o', 'Hell Tree,Hell Bush,Dead Forest Tree,Dead Forest Bush');
   const AR = {};
   for (const f in TLA) TLA[f].n.split(',').forEach((e, i) => { const [n, sz, h] = e.split(':'); AR[n] = TLA[f].w ? { f, i, w: TLA[f].w } : { f, i, px: TLA[f].px, sz: +sz, h: +h, flat: +h ? 0 : 1 }; });
   T.forEach(t => { Object.assign(t, AR[t.n]); t.sh = t.l === 'o' && t.sz >= 1.9 && Math.round(t.sz) % 2 === 0 ? 0.5 : 0; });   // sh: the piece sits on a grid corner
@@ -8371,14 +8376,14 @@ function tlEnc(A) {
   for (let i = 0; i < A.length;) { let j = i + 1; while (j < A.length && A[j] === A[i]) j++; out.push((A[i] ? A[i].toString(36) : '') + (j - i > 1 ? ':' + (j - i).toString(36) : '')); i = j; }
   return out.join(',');
 }
-function tlLayer(s, n, l) {   // null unless the text is exactly n values, each 0 or a tile of this layer
+function tlLayer(s, n, l, lax) {   // null unless the text is exactly n values, each 0 or a tile of this layer (lax: an unknown tile is dropped, not refused)
   if (typeof s !== 'string' || s.length > TL_MAX) return null;
   const A = new Uint32Array(n); let i = 0;
   for (const tok of s.split(',')) {
     const m = /^([0-9a-z]{0,5})(?::([0-9a-z]{1,6}))?$/.exec(tok); if (!m) return null;
     const v = m[1] ? parseInt(m[1], 36) : 0, c = m[2] ? parseInt(m[2], 36) : 1;
     if (!(c >= 1) || i + c > n || v > 0x1FFFFFF) return null;
-    if (v) { const id = TLX.id(v); if (id < 1 || id > TLX.L.length || TLX.L[id - 1] !== l) return null; A.fill(v, i, i + c); }
+    if (v) { const id = TLX.id(v); if (id < 1 || id > TLX.L.length || TLX.L[id - 1] !== l) { if (!lax) return null; } else A.fill(v, i, i + c); }
     i += c;
   }
   return i === n ? A : null;
@@ -12026,8 +12031,8 @@ function edLibrary() {
   const ids = Object.keys(ED.idx).sort((a, b) => ED.idx[b].at - ED.idx[a].at), has = !!(MAP.meta && MAP.tl && MAP.tl.id === MAP.meta.id && !tlEmpty(MAP.tl));
   const card = id => { const m = ED.idx[id]; return `<div class="edcard panel"><div class="edth">${m.th ? `<img src="${m.th}" alt="">` : svgIcon('map', 32)}</div><div class="stack"><b>${esc(m.n)}</b><span class="small muted">${m.c} × ${m.r} squares${m.at ? ' · ' + esc(new Date(m.at).toLocaleDateString()) : ''}</span>
     <div class="row"><button class="btn pri sm" data-act="edopen" data-v="${esc(id)}">Open</button><button class="btn sm" data-act="edputm" data-v="${esc(id)}">Put on the table</button></div>
-    <div class="row"><button class="btn sm" data-act="edrenm" data-v="${esc(id)}">Rename</button><button class="btn sm" data-act="eddup" data-v="${esc(id)}">Duplicate</button><button class="btn sm danger" data-act="eddel" data-v="${esc(id)}">Delete</button></div></div></div>`; };
-  return `<div class="stack edlib"><div class="row"><h2 style="margin:0">Map editor</h2><span class="spacer"></span><button class="btn" data-act="edhere"${dis(!has)} title="Copies the painted tiles of the map on the table. An uploaded picture is not copied.">Save the table’s map here</button><button class="btn pri" data-act="ednewm">New map</button></div>
+    <div class="row"><button class="btn sm" data-act="edrenm" data-v="${esc(id)}">Rename</button><button class="btn sm" data-act="eddup" data-v="${esc(id)}">Duplicate</button><button class="btn sm" data-act="edexp" data-v="${esc(id)}">Download</button><button class="btn sm danger" data-act="eddel" data-v="${esc(id)}">Delete</button></div></div></div>`; };
+  return `<div class="stack edlib"><div class="row"><h2 style="margin:0">Map editor</h2><span class="spacer"></span><button class="btn" data-act="edhere"${dis(!has)} title="Copies the painted tiles of the map on the table. An uploaded picture is not copied.">Save the table’s map here</button><label class="btn" title="A .json map file, such as one Claude made for you">Import map file<input class="hidden-input" type="file" id="f-edimp" accept=".json,application/json"></label><button class="btn pri" data-act="ednewm">New map</button></div>
     <p class="small muted">Prepare maps before the session, then put one on the table when the party gets there. Players see nothing until you do. “Save the table’s map here” copies the painted tiles of the map on the table; an uploaded picture is not copied.</p>
     ${ids.length ? `<div class="edcards">${ids.map(card).join('')}</div>` : '<div class="empty"><p>No maps yet. Make one with New map.</p></div>'}</div>`;
 }
@@ -12053,16 +12058,75 @@ function edEditor() {
     <div class="edtop row"><button class="btn sm" data-act="edback" title="Back to your maps">← Maps</button><input type="text" class="edname" id="f-ed-name" data-act="edname" value="${esc(ED.name)}" maxlength="60" aria-label="Map name">
       <span class="spacer"></span><button class="btn sm" data-act="edundo"${dis(!ED.undo.length)} title="Undo (Ctrl+Z)">Undo</button><button class="btn sm" data-act="edredo"${dis(!ED.redo.length)} title="Redo (Ctrl+Y)">Redo</button>
       <span class="seg" role="group" aria-label="Zoom"><button data-act="edzoom" data-v="out" aria-label="Zoom out" title="Zoom out (−)">−</button><button data-act="edzoom" data-v="fit" title="Fit (F)">Fit</button><button data-act="edzoom" data-v="in" aria-label="Zoom in" title="Zoom in (+)">+</button></span>
-      <button class="btn sm" data-act="edgrid"${pressed(ED.grid)} title="Grid (#)">Grid</button><button class="btn sm" data-act="edkeys" title="Shortcuts (?)">Shortcuts</button><button class="btn pri sm" data-act="edputm" data-v="${esc(ED.id)}">Put on the table</button></div>
+      <button class="btn sm" data-act="edgrid"${pressed(ED.grid)} title="Grid (#)">Grid</button><button class="btn sm" data-act="edkeys" title="Shortcuts (?)">Shortcuts</button><button class="btn sm" data-act="edexp" data-v="${esc(ED.id)}">Download</button><button class="btn pri sm" data-act="edputm" data-v="${esc(ED.id)}">Put on the table</button></div>
     <div class="edrail" role="toolbar" aria-label="Tools">${ED_TOOLS.map(([k, n, key]) => `<button class="edtool" data-act="edtool" data-v="${k}"${pressed(t === k)} aria-label="${n}" title="${n} (${key})">${edIcon(k)}<kbd>${key}</kbd></button>`).join('')}</div>
     <div class="edmain"><div id="edmount" class="edmount"></div><div class="small muted edhint">Space + drag moves the map. Wheel zooms. Press ? for shortcuts. Saved as you go.</div></div>
     <aside class="edside stack">${opts}${layers}${pal}</aside></div>`;
 }
+/* Ready maps: small paint scripts, 30 x 20, offered in the New map dialog. A script gets put (layer, tile, x, y, turn, size variant), box, blob (an ellipse of ground), road (a winding strip of ground), scatter (objects at random free places, the same every time) and near (is a ground matching a pattern within m squares). */
+function edReady(k) { return edPaint(ED_READY[k], 30, 20); }
+/* the paint helpers for a C x R map; fn gets { C, R, put, box, blob, road, scatter, near, gn, ring } and the finished tiles come back. An unknown tile name, or a tile on the wrong layer, throws. design/maps/make.mjs runs a script this way. ring(name, x, y, w, h, gaps) is a wall round a box (side pieces turned) with a gap [[x, y], ...] for each door. */
+function edPaint(fn, C, R) {
+  const T = tlNew('x', [edCell(C, R), 0, 0, C, R]), id = n => TLX.T.findIndex(t => t.n === n) + 1, used = [];
+  let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+  const put = (l, n, a, b, r = 0, sv = 0) => { const t = TLX.T[id(n) - 1]; if (!t) throw new Error(`There is no tile called "${n}".`); if (t.l !== l) throw new Error(`"${n}" goes on layer '${t.l}' (g ground, o objects, z zones), not '${l}'.`); if (a >= 0 && b >= 0 && a < C && b < R) { T[l][b * C + a] = TLX.enc(id(n), r, 0, 0, sv); if (l === 'o') used.push([a, b]); } };
+  const box = (l, n, a, b, w, h) => { for (let y = b; y < b + h; y++) for (let x = a; x < a + w; x++) put(l, n, x, y); };
+  const blob = (n, cx, cy, rx, ry) => { for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) put('g', n, x, y); };
+  const road = (n, f, w) => { for (let x = 0; x < C; x++) box('g', n, x, Math.min(f(x), f(x - 1)), 1, Math.abs(f(x) - f(x - 1)) + w); };
+  const gn = (x, y) => TLX.T[TLX.id(T.g[y * C + x]) - 1].n;
+  const near = (re, x, y, m) => { for (let j = -m; j <= m; j++) for (let i = -m; i <= m; i++) if (x + i >= 0 && y + j >= 0 && x + i < C && y + j < R && re.test(gn(x + i, y + j))) return true; return false; };
+  const scatter = (names, n, gap, ok, rot = 1) => { for (let i = 0, t = 0; i < n && t < 3000; t++) { const x = rnd() * C | 0, y = rnd() * R | 0; if (!ok(x, y) || used.some(u => Math.hypot(u[0] - x, u[1] - y) < gap)) continue; put('o', names[i % names.length], x, y, rot ? rnd() * 24 | 0 : 0, rnd() * 4 | 0); i++; } };
+  const ring = (n, a, b, w, h, gaps = []) => { for (let y = b; y < b + h; y++) for (let x = a; x < a + w; x++) if ((x === a || y === b || x === a + w - 1 || y === b + h - 1) && !gaps.some(q => q[0] === x && q[1] === y)) put('o', n, x, y, (x === a || x === a + w - 1) && y > b && y < b + h - 1 ? 6 : 0); };
+  fn({ C, R, put, box, blob, road, scatter, near, gn, ring });
+  return T;
+}
+const ED_READY = {
+  'Dead Forest'(m) {   // a forest of fake dead trees: white leaves on black trunks
+    const { put, box, blob, road, scatter, near } = m, f = x => 10 + Math.round(3 * Math.sin(x / 4.5)), off = (x, y, r) => !near(/^Dirt$/, x, y, r);
+    box('g', 'Dead Grass', 0, 0, 30, 20); blob('Grass', 6, 5, 7, 3.5); blob('Grass', 24, 15, 7, 3.5);
+    road('Dirt', f, 2); blob('Dirt', 15, 10, 5.5, 3.2);
+    put('o', 'Fallen Log', 17, 12, 3); put('o', 'Boulder', 12, 12, 5); put('o', 'Boulder', 18, 7, 11); put('o', 'Rock Pile', 13, 7, 2);
+    scatter(['Dead Forest Tree'], 48, 2.2, (x, y) => off(x, y, 1)); scatter(['Dead Forest Bush'], 30, 1.5, (x, y) => off(x, y, 0));
+    scatter(['Boulder', 'Rock Pile', 'Boulder'], 5, 2, (x, y) => off(x, y, 0));
+  },
+  'Hell'(m) {   // red ground and trees, a lava river with a bridge, a ruin of Hell Stone
+    const { put, box, blob, road, scatter, near, gn } = m, rx = y => 10 + Math.round(1.5 * Math.sin(y / 3));
+    box('g', 'Hell Ground', 0, 0, 30, 20); blob('Volcanic Rock', 5, 16, 3.5, 2); blob('Volcanic Rock', 25, 17, 3.5, 2); blob('Volcanic Rock', 4, 3, 3, 1.8);
+    for (let y = 0; y < 20; y++) { box('g', 'Magma Crust', rx(y) - 1, y, 4, 1); box('g', 'Lava', rx(y), y, 2, 1); }
+    for (let x = 0; x < 30; x++) for (const y of [9, 10]) if (/Lava|Magma/.test(gn(x, y))) put('o', 'Stone Bridge', x, y); else put('g', 'Volcanic Rock', x, y);
+    box('g', 'Hell Stone', 17, 4, 9, 8);
+    for (let x = 16; x <= 26; x++) for (let y = 3; y <= 12; y++) if (x === 16 || x === 26 || y === 3 || y === 12) {
+      if ((x === 16 && y >= 9 && y <= 10) || (y === 12 && x >= 20 && x <= 21)) continue;   // the gate and a gap
+      put('o', (y === 3 && x >= 22 && x <= 24) || (x === 26 && y >= 7 && y <= 9) || (y === 12 && x >= 17 && x <= 18) ? 'Ruined Wall' : 'Dungeon Wall', x, y);
+    }
+    put('o', 'Demon Statue', 21, 5); put('o', 'Brazier', 19, 5); put('o', 'Brazier', 23, 5); put('o', 'Hell Portal', 24, 9);
+    const out = (x, y) => !(x >= 14 && x <= 27 && y >= 2 && y <= 13) && !near(/Lava|Magma/, x, y, 1) && !near(/Volcanic Rock/, x, y, 0);
+    scatter(['Hell Tree'], 26, 2.2, out); scatter(['Hell Bush'], 18, 1.6, out);
+  },
+  'The Abyss'(m) {   // pure white: tentacles, eyes and spires round a ruin and a maw
+    const { put, box, road, scatter, near } = m, f = x => 9 + Math.round(2 * Math.sin(x / 3.2));
+    box('g', 'Abyss Ground', 0, 0, 30, 20); road('Abyss Floor', f, 2); box('g', 'Abyss Floor', 8, 5, 15, 10);
+    for (let x = 7; x <= 23; x++) for (let y = 4; y <= 15; y++) { const h = y === 4 || y === 15, v = x === 7 || x === 23; if ((h || v) && (x * 7 + y * 3) % 5 && !(h && x >= 14 && x <= 16) && !(v && y >= 10 && y <= 11)) put('o', 'Ruined Wall', x, y); }   // a ring with gaps: the road's, a north and a south one, and a few crumbled
+    put('o', 'Abyss Maw', 15, 10); put('o', 'Abyss Maw', 4, 16); for (const [x, y] of [[13, 9], [17, 9], [14, 12], [16, 12]]) put('o', 'Tentacles', x, y, x * 5 % 24);
+    put('o', 'Eye Cluster', 11, 6, 3); put('o', 'Eye Cluster', 19, 13, 9);
+    const off = r => (x, y) => !near(/Abyss Floor/, x, y, r);
+    scatter(['White Spire'], 7, 4.5, off(1), 0); scatter(['Tentacles'], 8, 3, off(0)); scatter(['Eye Cluster'], 3, 4, off(0));
+  },
+  'The Void'(m) {   // pure black: shadow marks, spires and crystals round a rift
+    const { put, blob, box, road, scatter, near } = m, f = x => 10 + Math.round(2 * Math.sin(x / 4));
+    box('g', 'Void Ground', 0, 0, 30, 20); blob('Void', 6, 5, 4, 2.5); blob('Void', 24, 15, 4.5, 3); blob('Void', 25, 4, 3, 2);
+    blob('Shattered Void', 15, 10, 6.5, 3.8); road('Shattered Void', f, 2); blob('Void', 15, 10, 3.5, 2.2);
+    put('o', 'Void Rift', 15, 10); for (const [x, y] of [[12, 8], [18, 8], [12, 12], [18, 12]]) put('o', 'Void Crystal', x, y, x * 5 % 24); put('o', 'Void Spire', 10, 10); put('o', 'Void Spire', 20, 10);
+    const far = r => (x, y) => !near(/Shattered Void/, x, y, r) && Math.hypot(x - 15, y - 10) > 5;
+    scatter(['Void Spire'], 7, 3.5, far(1), 0); scatter(['Void Crystal'], 7, 2.5, far(0)); scatter(['Shadow Mark'], 10, 2.2, (x, y) => !near(/Shattered Void/, x, y, 0));
+  },
+};
 MODALS.ednew = () => {
   const g = TLX.T.map((t, i) => [i + 1, t]).filter(([, t]) => t.l === 'g'), cats = [...new Set(g.map(([, t]) => t.c))], gr = edTile('Grass');
   return `<div class="modal" role="dialog" aria-modal="true"><h2>New map</h2>
     <label class="field"><span class="lbl">Name</span><input type="text" id="f-ed-n" maxlength="60" value="New map"></label>
     <div class="row"><label class="field"><span class="lbl">Squares across</span><input type="number" id="f-ed-w" min="5" max="100" value="30" style="width:84px"></label><label class="field"><span class="lbl">Squares down</span><input type="number" id="f-ed-h" min="5" max="100" value="20" style="width:84px"></label></div>
+    <label class="field"><span class="lbl">Ready maps</span><select id="f-ed-r"><option value="">None, start blank</option>${Object.keys(ED_READY).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label><span class="small muted">A ready map is 30 × 20 squares, ground and all. Pick one to start from it instead of the size and ground here.</span>
     <label class="field"><span class="lbl">Starting ground</span><select id="f-ed-g">${cats.map(c => `<optgroup label="${esc(c)}">${g.filter(([, t]) => t.c === c).map(([i, t]) => opt(i, t.n, i === gr)).join('')}</optgroup>`).join('')}</select></label>
     <div class="row"><span class="spacer"></span><button class="btn" data-act="closemodal">Cancel</button><button class="btn pri" data-act="edcreate">Create map</button></div></div>`;
 };
@@ -12079,11 +12143,13 @@ Object.assign(ACT, {
   ednewm() { if (Object.keys(ED.idx).length >= ED_MAX) { toastMsg(`You can keep ${ED_MAX} maps. Delete one first.`); return; } openModal({ kind: 'ednew' }); },
   async edcreate() {
     const v = id => (document.getElementById(id) || {}).value, name = String(v('f-ed-n') || '').trim().slice(0, 60) || 'New map', num = x => clamp(Math.round(+v(x)) || 0, 5, 100), c = num('f-ed-w'), r = num('f-ed-h'), gid = +v('f-ed-g');
-    if (!(gid >= 1 && TLX.T[gid - 1] && TLX.T[gid - 1].l === 'g')) return;
-    const T = tlNew('x', [edCell(c, r), 0, 0, c, r]); T.g.fill(TLX.enc(gid));
-    const id = await edMake(name, T, edCell(c, r)); if (!id) return;
+    const rk = v('f-ed-r');
+    if (!rk && !(gid >= 1 && TLX.T[gid - 1] && TLX.T[gid - 1].l === 'g')) return;
+    let T; if (rk && ED_READY[rk]) T = edReady(rk); else { T = tlNew('x', [edCell(c, r), 0, 0, c, r]); T.g.fill(TLX.enc(gid)); }
+    const id = await edMake(rk && name === 'New map' ? rk : name, T, T.cell); if (!id) return;
     closeModal(); await edOpen(id);
   },
+  edexp(el) { edExport(el.dataset.v); },
   edrenm(el) { openModal({ kind: 'edrename', id: el.dataset.v }); },
   edrenok() { const id = UI.modal.id, n = String((document.getElementById('f-ed-rn') || {}).value || '').trim().slice(0, 60); closeModal(); if (n && ED.idx[id]) edRename(id, n); },
   async eddup(el) {
@@ -12119,6 +12185,31 @@ Object.assign(ACT, {
   edsel(el) { const v = el.dataset.v; if (v === 'copy') edCopy(); else if (v === 'cut') edCut(); else if (v === 'paste') edPaste(); else if (v === 'del') edDelete(); else if (v === 'cw' || v === 'ccw') edTurnSel(v === 'cw'); queueRender(); },
   edkeys() { openModal({ kind: 'text', title: 'Map editor shortcuts', html: `<table class="edkeys">${ED_KEYS.map(([k, d]) => `<tr><th scope="row"><kbd>${esc(k)}</kbd></th><td>${esc(d)}</td></tr>`).join('')}</table><p class="small muted">They do nothing while you type in a box or with a pop-up open.</p>` }); },
 });
+/* a map file: { kind: 'party-ledger-map', v: 1, name, cols, rows, g, o, z }, the layers as stored (tlEnc). Files are untrusted: edParse checks everything and throws a plain-English Error. */
+const edFileOf = D => ({ kind: 'party-ledger-map', v: 1, name: String(D.name || 'Map').slice(0, 60), cols: D.cols, rows: D.rows, g: D.g, o: D.o, z: D.z });
+function edParse(text) {
+  let d; try { d = JSON.parse(text); } catch (e) { throw new Error('That file is not a map. It is not JSON.'); }
+  if (!d || typeof d !== 'object' || d.kind !== 'party-ledger-map' || d.v !== 1) throw new Error('That file is not a Party Ledger map.');
+  const c = d.cols, r = d.rows;
+  if (!Number.isInteger(c) || !Number.isInteger(r) || c < 1 || r < 1 || c > 100 || r > 100) throw new Error('That map must be between 1 and 100 squares each way.');
+  const T = tlNew('x', [edCell(c, r), 0, 0, c, r]);
+  for (const l of TL_LAYERS) if (!(T[l] = tlLayer(d[l], c * r, l, true))) throw new Error(`That map's ${{ g: 'ground', o: 'objects', z: 'zones' }[l]} layer is damaged.`);
+  return { name: (typeof d.name === 'string' ? d.name : '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) || 'Imported map', T };
+}
+async function edImport(file) {
+  if (!edDM()) return;
+  if (file.size > 1e6) { toastMsg('That file is too big to be a map (over 1 MB).'); return; }
+  let m; try { m = edParse(await file.text()); } catch (e) { toastMsg(e.message); return; }
+  const id = await edMake(m.name, m.T, m.T.cell); if (!id) return;
+  toastMsg('Imported.'); await edOpen(id);
+}
+async function edExport(id) {
+  if (id === ED.id) edFlush();
+  const D = id === ED.id && ED.T ? edDocOf(id, ED.name, ED.T, ED.cellDoc) : await edLoadDoc(id);
+  if (!D || !tlDecode(D, D.id)) { toastMsg('That map could not be read.'); return; }
+  const f = edFileOf(D), text = JSON.stringify(f);
+  if (!(await saveFile(slug(f.name) + '.map.json', text))) openModal({ kind: 'text', title: 'Map file', html: '<p>Saving files isn’t available here. Copy this text into a .json file instead.</p>', text, readonly: true, tall: true });
+}
 function edRename(id, n) { if (!ED.idx[id]) return; ED.idx[id].n = n; if (ED.id === id) { ED.name = n; ED.dirty = true; edFlush(); } else edLoadDoc(id).then(D => { if (D) { D.name = n; edWrite(D); } }); edSaveIdx(); }
 /* the map on the table: a plain picture of the same squares, the tiles written for it first, so the players' devices have both when the map changes */
 async function edPut(id, fog) {
